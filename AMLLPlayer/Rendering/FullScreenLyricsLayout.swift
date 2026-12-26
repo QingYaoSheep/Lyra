@@ -11,6 +11,11 @@ struct FullScreenWord {
     let start: Double
     let duration: Double
 
+    // Tokenizers may expose syllable boundaries inside contractions and initials.
+    private static let latin = try? NSRegularExpression(
+        pattern: #"(?:\p{Latin}\.){2,}|[\p{Latin}\p{M}\d]+(?:['’ʼ‐‑-][\p{Latin}\p{M}\d]+)*"#
+    )
+
     static func segment(_ line: LyricLine, tokens: [RomanizationToken] = []) -> [Self] {
         let timed = line.precision == .word && !line.words.isEmpty
         let text = timed ? line.words.map(\.text).joined() : line.text
@@ -22,6 +27,27 @@ struct FullScreenWord {
             let index = NSRange(range, in: text).location
             if index > 0 { starts.append(index) }
             return true
+        }
+        let spans = latin?.matches(in: text, range: NSRange(location: 0, length: ns.length)).map(\.range) ?? []
+        for span in spans where span.location > 0 {
+            let preceding = ns.character(at: span.location - 1)
+            if preceding == 32 || preceding == 9 { starts.append(span.location) }
+        }
+        // Resolve punctuation before snapping to legal provider boundaries:
+        // a leading quote may share the node with its first syllable.
+        starts = Array(Set(starts)).sorted()
+        let opening = "“‘「『【（([«\""
+        var spanIndex = 0
+        starts = starts.compactMap { offset -> Int? in
+            guard offset > 0, offset < ns.length else { return nil }
+            while spanIndex < spans.count && NSMaxRange(spans[spanIndex]) <= offset { spanIndex += 1 }
+            if spanIndex < spans.count, spans[spanIndex].location < offset { return nil }
+            guard ns.rangeOfComposedCharacterSequence(at: offset).location == offset else { return nil }
+            var split = offset
+            while split > 0, opening.contains(ns.substring(with: NSRange(location: split - 1, length: 1))) {
+                split -= 1
+            }
+            return split
         }
         var boundaries = [0]
         if timed {
@@ -77,14 +103,36 @@ struct FullScreenWord {
         return result
     }
 
-    static func reveal(time: Double, allowed: Double, start: Double, ordinal: Int, count: Int) -> Double {
-        let first = max(allowed, start - 0.5)
-        let delay = count > 1 ? 0.64 * Double(ordinal) / Double(count - 1) : 0
-        let begin = first + max(0, start - first) * delay
-        if time >= start { return 1 }
-        guard time > begin else { return 0 }
-        let t = (time - begin) / (start - begin)
+    /// Start on the source clock. Line-only lyrics stagger within the line,
+    /// leaving enough time for even the last group to finish its entrance.
+    static func reveal(time: Double, start: Double, duration: Double, ordinal: Int, count: Int) -> Double {
+        guard time >= start else { return 0 }
+        guard duration > 0 else { return 1 }
+        let spread = min(0.32, duration * 0.38)
+        let delay = count > 1 ? spread * Double(ordinal) / Double(count - 1) : 0
+        let fade = min(0.18, duration * 0.55)
+        let t = min(1, max(0, time - start - delay) / fade)
         return 1 - pow(1 - t, 3)
+    }
+}
+
+/// One curve for the stage, so text, pronunciation and translations stay
+/// together. A dropped frame cannot consume the entire handoff.
+struct FullScreenReflow {
+    private var elapsed: Double = 0
+    private var duration: Double = 0
+
+    mutating func begin(travel: CGFloat, height: CGFloat) {
+        elapsed = 0
+        duration = 0.44 + 0.22 * min(1, Double(travel / max(1, height)) * 2)
+    }
+
+    mutating func advance(delta: Double, immediate: Bool) -> CGFloat {
+        if immediate { duration = 0 }
+        guard duration > 0 else { return 1 }
+        elapsed += min(1.0 / 30, max(0, delta))
+        let t = min(1, elapsed / duration)
+        return CGFloat(t * t * (3 - 2 * t))
     }
 }
 
@@ -101,6 +149,7 @@ struct FullScreenVoices {
 
     private let groups: [Group]
     private let latestEnd: [Double]
+    let overlapping: Set<Int>
 
     init(_ document: AMLLDisplayDocument) {
         let all = !document.blossomGrouping && document.sourceBackgroundFlags.contains(true)
@@ -121,10 +170,17 @@ struct FullScreenVoices {
         }
         groups = ordered
         var end = -Double.infinity
-        latestEnd = ordered.map { group in
+        var prefix = [Double]()
+        var overlap = Set<Int>()
+        for (i, group) in ordered.enumerated() {
+            if group.first < end || (i + 1 < ordered.count && ordered[i + 1].first < group.last) {
+                overlap.insert(group.main)
+            }
             end = max(end, group.last)
-            return end
+            prefix.append(end)
         }
+        overlapping = overlap
+        latestEnd = prefix
     }
 
     private func firstAfter(_ time: Double) -> Int {
@@ -138,30 +194,25 @@ struct FullScreenVoices {
     }
 
     func upcoming(at time: Double) -> Int? {
-        let index = firstAfter(time + 0.5)
+        let index = firstAfter(time)
         guard groups.indices.contains(index), groups[index].first < time + 2 else { return nil }
         return groups[index].main
     }
 
-    /// A selection can precede the vocal. Retain both leads only when
-    /// their actual intervals overlap. A late selection cannot hide a syllable
-    /// that has already begun, including after seeking into a duet.
-    func visible(at time: Double, selected: (Int) -> Bool) -> [Int] {
-        var active: [Group] = []
-        var preview: Group?
-        let upper = firstAfter(time + 0.5)
+    /// Reserve space only for actual overlaps. Early selection may give an
+    /// existing lead slightly longer to move, but never retires a singing line
+    /// or makes a future word visible.
+    func layout(at time: Double, selected: (Int) -> Bool) -> [Int] {
+        let upper = firstAfter(time + 0.42)
         var lower = upper
         while lower > 0, latestEnd[lower - 1] > time { lower -= 1 }
-        for group in groups[lower..<upper] where time < group.last {
-            if time >= group.first {
-                active.append(group)
-            } else if selected(group.main), group.first < (preview?.first ?? .infinity) {
-                preview = group
-            }
+        let activeEnd = groups[lower..<upper].reduce(time) { end, group in
+            group.first <= time ? max(end, group.last) : end
         }
-        if let preview {
-            active.removeAll { $0.last <= preview.first }
-            active.append(preview)
+        let active = groups[lower..<upper].filter { group in
+            guard group.last > time else { return false }
+            if group.first <= time { return true }
+            return group.first < activeEnd && (group.first <= time + 0.34 || selected(group.main))
         }
         var result: [Int] = []
         for group in active {
@@ -186,66 +237,147 @@ struct FullScreenVoices {
     }
 }
 
-/// Pack measured typographic boxes in reading order. A single scale is used
-/// for the whole stanza so separate words don't jump when another voice enters.
+/// All dimensions below are measured before the final uniform fit. Row ends
+/// are exclusive word indices, so the same breaks can serve several heights.
 struct FullScreenPacking {
     let boxes: [CGRect]
     let height: CGFloat
     let score: CGFloat
+    let ends: [Int]
+    let scale: CGFloat
 
-    static func best(_ sizes: [CGSize], in area: CGSize, trailing: Bool, rtl: Bool) -> Self {
+    static func best(_ sizes: [CGSize], in area: CGSize, duet: Bool, rtl: Bool,
+                     baselines: [CGFloat] = [], costs: [CGFloat] = [], focus: Int? = nil,
+                     maxScale: CGFloat = .greatestFiniteMagnitude, reserve: CGFloat = 0,
+                     overlap: Bool = false, preferred: [Int] = [], visible: Int = 0,
+                     compact: Bool = false) -> Self {
+        let n = sizes.count
         let width = max(1, area.width)
         let height = max(1, area.height)
+        let gap: CGFloat = compact ? 3 : 6
+        let leading: CGFloat = compact ? 4 : 7
         let largest = max(1, sizes.map(\.width).max() ?? 1)
-        let compact = min(1, min(width / 330, height / 230))
-        let gap: CGFloat = 4 + 4 * compact
-        var best = Self(boxes: [], height: 0, score: -1)
-        for step in 0...10 {
-            let limit = largest * (1 + CGFloat(step) * 0.35)
-            var frames: [CGRect] = []
-            var first = 0
-            var y: CGFloat = 0
-            var orphan: CGFloat = 1
-            var widthSum: CGFloat = 0
-            var lineCount = 0
-            while first < sizes.count {
-                var last = first
+        let sum = sizes.reduce(CGFloat.zero) { $0 + $1.width + gap }
+        let ink = sizes.reduce(CGFloat.zero) { $0 + $1.width * $1.height }
+        let ideal = max(largest, (ink * width / height).squareRoot())
+        let ascents = baselines.count == n ? baselines : sizes.map { $0.height / 2 }
+        var best = Self(boxes: [], height: 0, score: -1, ends: [], scale: 1)
+        guard n > 0 else { return best }
+
+        // Find a least-cost path through legal word boundaries. Limit the
+        // search even for a broken provider delivering a verse as one line.
+        func breaks(at limit: CGFloat) -> [Int] {
+            var path = Array(repeating: 0, count: n + 1)
+            var loss = Array(repeating: CGFloat.infinity, count: n + 1)
+            loss[0] = 0
+            for end in 1...n {
                 var w: CGFloat = 0
-                var h: CGFloat = 0
-                while last < sizes.count {
-                    let next = sizes[last]
-                    let candidate = w + (last == first ? 0 : gap) + next.width
-                    if candidate > limit && last > first { break }
-                    w = candidate
-                    h = max(h, next.height)
-                    last += 1
+                for i in stride(from: end - 1, through: max(0, end - 32), by: -1) {
+                    w += sizes[i].width + (i == end - 1 ? 0 : gap)
+                    if w > limit && i < end - 1 { break }
+                    let slack = max(0, 1 - w / limit)
+                    let emphasis = focus == i && i == end - 1
+                    var penalty = slack * slack * (emphasis ? 0.12 : 1) + 0.26
+                    if i > 0 && costs.indices.contains(i - 1) {
+                        penalty += costs[i - 1] * (emphasis ? 0.12 : 1)
+                    }
+                    if !emphasis && end == n && i > 0 && slack > 0.62 { penalty += 0.6 }
+                    if loss[i] + penalty < loss[end] {
+                        loss[end] = loss[i] + penalty
+                        path[end] = i
+                    }
                 }
-                let offsets: [CGFloat] = [0.08, 0.78, 0.32, 0.94]
-                let shift = 0.5 + (offsets[lineCount % offsets.count] - 0.5) * compact
-                widthSum += w
-                lineCount += 1
-                let edge = (limit - w) * (trailing ? 1 - shift : shift)
+            }
+            var ends: [Int] = []
+            var index = n
+            while index > 0 {
+                ends.append(index)
+                index = path[index]
+            }
+            return Array(ends.reversed())
+        }
+
+        func consider(_ ends: [Int]) {
+            var frames: [CGRect] = []
+            frames.reserveCapacity(n)
+            var y: CGFloat = 0
+            var start = 0
+            var widest: CGFloat = 0
+            var penalty: CGFloat = 0
+            var widths: [CGFloat] = []
+            for end in ends {
+                var up: CGFloat = 0, down: CGFloat = 0, w: CGFloat = 0
+                for i in start..<end {
+                    up = max(up, ascents[i])
+                    down = max(down, sizes[i].height - ascents[i])
+                    w += sizes[i].width + (i == start ? 0 : gap)
+                }
+                widest = max(widest, w)
+                widths.append(w)
+                if start > 0 && costs.indices.contains(start - 1) {
+                    penalty += costs[start - 1] * (focus == start && end == start + 1 ? 0.15 : 1)
+                }
                 var x: CGFloat = 0
-                for i in first..<last {
+                for i in start..<end {
                     let size = sizes[i]
-                    frames.append(CGRect(x: edge + (rtl ? w - x - size.width : x),
-                                         y: y + (h - size.height) / 2, width: size.width, height: size.height))
+                    let left = rtl ? w - x - size.width : x
+                    frames.append(CGRect(x: left, y: y + up - ascents[i], width: size.width, height: size.height))
                     x += size.width + gap
                 }
-                if last == sizes.count && first > 0 && w < limit * 0.25 { orphan = 0.85 }
-                y += h + 6
-                first = last
+                y += up + down + leading
+                start = end
             }
-            let scale = min(width / limit, height / max(1, y - 6))
-            let coverage = widthSum / (limit * CGFloat(max(1, lineCount)))
-            let score = scale * orphan * (0.82 + 0.18 * coverage)
-            if score > best.score {
-                let dx = (width - limit * scale) / 2
-                let transform = CGAffineTransform(a: scale, b: 0, c: 0, d: scale, tx: dx, ty: 0)
-                best = Self(boxes: frames.map { $0.applying(transform) },
-                            height: max(0, y - 6) * scale, score: score)
+            y -= leading
+            let horizontal = width / max(1, widest)
+            let fit = min(maxScale, horizontal, height / max(1, y + reserve))
+            var quality = fit
+            if overlap {
+                let shared = min(maxScale, horizontal, 0.47 * height / max(1, y + reserve))
+                quality = fit * 0.64 + shared * 0.36
             }
+            for (row, w) in widths.enumerated() {
+                let first = row == 0 ? 0 : ends[row - 1]
+                if first == focus && ends[row] == first + 1 { continue }
+                let slack = 1 - w / max(1, widest)
+                penalty += slack * slack * 0.32
+                if row == widths.count - 1 && slack > 0.68 { penalty += 0.6 }
+            }
+            quality /= max(0.92, 1 + 0.38 * penalty / CGFloat(ends.count))
+            if !preferred.isEmpty {
+                if preferred == ends {
+                    quality *= 1.28
+                } else if preferred.prefix(while: { $0 < visible }).elementsEqual(ends.prefix(while: { $0 < visible })) {
+                    quality *= 1.15
+                } else {
+                    quality *= 0.62
+                }
+            }
+            guard quality > best.score else { return }
+            start = 0
+            let align: CGFloat = duet ? (rtl ? 0.14 : 0.86) : 0.5
+            for (r, end) in ends.enumerated() {
+                let dx = (width - widths[r] * fit) * align
+                for i in start..<end {
+                    frames[i] = frames[i].applying(CGAffineTransform(a: fit, b: 0, c: 0, d: fit, tx: dx, ty: 0))
+                }
+                start = end
+            }
+            best = Self(boxes: frames, height: y * fit, score: quality, ends: ends, scale: fit)
         }
+
+        var tried = Set<[Int]>()
+        if preferred.last == n {
+            tried.insert(preferred)
+            consider(preferred)
+        }
+        let multipliers: [CGFloat] = [0, 0.72, 0.90, 1.05, 1.25, 1.55, 2.1, 3.0]
+        for multiplier in multipliers {
+            let limit = max(largest, min(sum, ideal * multiplier))
+            let ends = breaks(at: limit)
+            if tried.insert(ends).inserted { consider(ends) }
+            if ends.count == 1 { break }
+        }
+        if n <= 4 && tried.insert([n]).inserted { consider([n]) }
         return best
     }
 }
