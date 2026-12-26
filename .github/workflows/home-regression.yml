@@ -1,34 +1,7 @@
 name: Home and personal FM regression
 
 on:
-  push:
-    # Codex pushes already queue the direct IPA and the full test suite.
-    branches-ignore: ['codex/**']
-    paths:
-      - '.github/workflows/home-regression.yml'
-      - 'AMLLPlayer/Domain/MusicHome.swift'
-      - 'AMLLPlayer/Domain/NetEaseRadioState.swift'
-      - 'AMLLPlayer/Features/Catalog/MusicHome*.swift'
-      - 'AMLLPlayer/Features/Catalog/CatalogComponents.swift'
-      - 'AMLLPlayer/Features/Catalog/CatalogDetailView.swift'
-      - 'AMLLPlayer/Features/Catalog/MusicCatalogDesign.swift'
-      - 'AMLLPlayer/Features/Catalog/SpotifyBrowserView.swift'
-      - 'AMLLPlayer/Features/Lyrics/LyricsQuickSettingsPanel.swift'
-      - 'AMLLPlayer/Features/Catalog/NetEaseFriendsView.swift'
-      - 'AMLLPlayer/Features/Catalog/NetEaseConversationView.swift'
-      - 'AMLLPlayer/Features/Catalog/NetEaseSongSharingView.swift'
-      - 'AMLLPlayer/Infrastructure/AppleMusic/AppleMusicHomeDecoder.swift'
-      - 'AMLLPlayer/Infrastructure/AppleMusic/AppleMusicCatalog.swift'
-      - 'AMLLPlayer/Infrastructure/NetEase/NetEasePlayback.swift'
-      - 'AMLLPlayer/Infrastructure/NetEase/NetEaseCatalog.swift'
-      - 'AMLLPlayerTests/MusicHomeTests.swift'
-      - 'AMLLPlayerTests/NetEaseRadio*Tests.swift'
-      - 'AMLLPlayerTests/NetEaseListeningRoomTests.swift'
-      - 'AMLLPlayer/Infrastructure/NetEase/NetEaseListeningRoom.swift'
-      - 'AMLLPlayer/Infrastructure/NetEase/NetEaseMessaging.swift'
-      - 'AMLLPlayerUITests/MusicCatalogDesignUITests.swift'
-      - 'AMLLPlayerUITests/LyricsQuickSettingsUITests.swift'
-      - 'AMLLPlayerUITests/AMLLPlayerUITests.swift'
+  # Run manually on demand; pushes only trigger Direct IPA and full SwiftUI CI.
   workflow_dispatch:
     inputs:
       scope:
