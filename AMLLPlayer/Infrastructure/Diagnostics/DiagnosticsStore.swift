@@ -9,7 +9,7 @@ actor DiagnosticsStore: DiagnosticsExporting {
     }
 
     private let logger = Logger(
-        subsystem: Bundle.main.bundleIdentifier ?? "net.stevexmh.amllplayer",
+        subsystem: Bundle.main.bundleIdentifier ?? "com.qingyaosheep.lyra",
         category: "diagnostics"
     )
     private var events: [Event] = []
@@ -30,7 +30,7 @@ actor DiagnosticsStore: DiagnosticsExporting {
     func exportDiagnostics() async throws -> URL {
         let tempDir = FileManager.default.temporaryDirectory
         if let existing = try? FileManager.default.contentsOfDirectory(at: tempDir, includingPropertiesForKeys: nil) {
-            for file in existing where file.lastPathComponent.hasPrefix("amll-player-diagnostics-") && file.pathExtension == "json" {
+            for file in existing where file.lastPathComponent.hasPrefix("lyra-diagnostics-") && file.pathExtension == "json" {
                 try? FileManager.default.removeItem(at: file)
             }
         }
@@ -40,7 +40,7 @@ actor DiagnosticsStore: DiagnosticsExporting {
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
 
         let exportURL = tempDir
-            .appendingPathComponent("amll-player-diagnostics-\(UUID().uuidString)")
+            .appendingPathComponent("lyra-diagnostics-\(UUID().uuidString)")
             .appendingPathExtension("json")
         try encoder.encode(events).write(to: exportURL, options: .atomic)
         return exportURL

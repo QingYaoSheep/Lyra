@@ -37,13 +37,13 @@ struct MusicArtworkTheme: Sendable, Equatable {
     let artistBottomDominant: RGB
 
     static let defaultTheme = MusicArtworkTheme(
-        primary: RGB(0.76, 0.16, 0.28),
-        secondary: RGB(0.32, 0.18, 0.56),
-        accent: RGB(0.95, 0.34, 0.44),
-        shadow: RGB(0.10, 0.05, 0.11),
-        bottomEdge: RGB(0.26, 0.09, 0.18),
-        topEdge: RGB(0.55, 0.14, 0.30),
-        artistBottomDominant: RGB(0.30, 0.08, 0.14)
+        primary: RGB(0.30, 0.30, 0.33),
+        secondary: RGB(0.20, 0.20, 0.22),
+        accent: RGB(0.48, 0.48, 0.52),
+        shadow: RGB(0.07, 0.07, 0.08),
+        bottomEdge: RGB(0.14, 0.14, 0.16),
+        topEdge: RGB(0.24, 0.24, 0.27),
+        artistBottomDominant: RGB(0.14, 0.14, 0.16)
     )
 
     static func extract(from image: CGImage) -> MusicArtworkTheme {
@@ -867,7 +867,7 @@ struct MusicLiquidGlassSearchField: UIViewRepresentable {
         field.font = UIFont.preferredFont(forTextStyle: .body)
         field.adjustsFontForContentSizeCategory = true
         field.textColor = .label
-        field.tintColor = UIColor(named: "MusicAccent") ?? .systemPink
+        field.tintColor = UIColor(named: "MusicAccent") ?? .label
         field.addTarget(context.coordinator, action: #selector(Coordinator.textDidChange(_:)), for: .editingChanged)
         field.setContentHuggingPriority(.defaultLow, for: .horizontal)
         field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)

@@ -3,6 +3,6 @@ IPHONEOS_DEPLOYMENT_TARGET = 18.0
 SPOTIFY_CLIENT_ID =
 // Expand the slashes separately: a literal double slash starts an xcconfig comment.
 SPOTIFY_URL_SLASH = /
-SPOTIFY_REDIRECT_URI = amllplayer:$(SPOTIFY_URL_SLASH)$(SPOTIFY_URL_SLASH)spotify-callback
+SPOTIFY_REDIRECT_URI = lyra:$(SPOTIFY_URL_SLASH)$(SPOTIFY_URL_SLASH)spotify-callback
 
 #include? "Secrets.xcconfig"

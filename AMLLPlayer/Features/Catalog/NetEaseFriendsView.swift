@@ -241,7 +241,7 @@ private struct NetEaseFriendsView: View {
             } label: {
                 Label("发起新私信", systemImage: "square.and.pencil")
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(MusicProductStyle.filledAccentForeground)
                     .padding(.horizontal, 18)
                     .frame(minHeight: 44)
                     .background(MusicProductStyle.filledAccent, in: Capsule())
@@ -300,7 +300,7 @@ private struct NetEaseFriendsView: View {
                                                 .monospacedDigit()
                                                 .padding(.horizontal, 7)
                                                 .padding(.vertical, 2.5)
-                                                .foregroundStyle(.white)
+                                                .foregroundStyle(MusicProductStyle.filledAccentForeground)
                                                 .background(MusicProductStyle.filledAccent, in: Capsule())
                                                 .accessibilityLabel("\(item.unread) 条未读")
                                         }

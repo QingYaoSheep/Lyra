@@ -28,7 +28,7 @@ struct NetEaseProfile: Equatable {
     @ObservationIgnored private var foreground = true
     @ObservationIgnored nonisolated(unsafe) private var qrWake: CheckedContinuation<Void, Never>?
     init(api: any NetEaseRequesting = NetEaseAPI(),
-         store: any SpotifySessionDataStoring = KeychainSpotifySessionStore(service: "net.stevexmh.amllplayer.netease")) {
+         store: any SpotifySessionDataStoring = KeychainSpotifySessionStore(service: "com.qingyaosheep.lyra.netease")) {
         self.api = api; self.store = store
         let stream = AsyncStream<MusicConnectionState>.makeStream(bufferingPolicy: .bufferingNewest(1))
         connectionStates = stream.stream; continuation = stream.continuation

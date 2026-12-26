@@ -19,7 +19,7 @@ final class ArtworkMediaDownload: NSObject, @preconcurrency AVAssetDownloadDeleg
         super.init()
         UserDefaults.standard.set(true, forKey: "artwork.hasDownloadSessions")
         let suffix = allowCellular ? "cellular" : "wifi"
-        let configuration = URLSessionConfiguration.background(withIdentifier: "net.stevexmh.amllplayer.artwork." + suffix)
+        let configuration = URLSessionConfiguration.background(withIdentifier: "com.qingyaosheep.lyra.artwork." + suffix)
         configuration.allowsCellularAccess = allowCellular
         configuration.allowsExpensiveNetworkAccess = allowCellular
         configuration.allowsConstrainedNetworkAccess = false

@@ -82,7 +82,7 @@ jobs:
             "$PACKAGE_ROOT/Payload/"
           ditto -c -k --sequesterRsrc --keepParent \
             "$PACKAGE_ROOT/Payload" \
-            build/AMLLPlayer-Xcode27-direct-unsigned.ipa
+            build/Lyra-Xcode27-direct-unsigned.ipa
 
       - name: Verify Xcode 27 application bundle
         run: >-
@@ -92,6 +92,6 @@ jobs:
       - name: Upload Xcode 27 IPA
         uses: actions/upload-artifact@v4
         with:
-          name: AMLLPlayer-Xcode27-direct-unsigned-ipa
-          path: build/AMLLPlayer-Xcode27-direct-unsigned.ipa
+          name: Lyra-Xcode27-direct-unsigned-ipa
+          path: build/Lyra-Xcode27-direct-unsigned.ipa
           if-no-files-found: error

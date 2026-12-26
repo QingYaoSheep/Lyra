@@ -676,7 +676,7 @@ private struct NetEaseRoomChat: View {
                         } else {
                             Image(systemName: "arrow.up")
                                 .font(.system(size: 15, weight: .bold))
-                                .foregroundStyle(.white)
+                                .foregroundStyle(canSendMessage ? MusicProductStyle.filledAccentForeground : .white)
                                 .frame(width: 32, height: 32)
                                 .background(canSendMessage ? MusicProductStyle.filledAccent : Color.secondary.opacity(0.28), in: Circle())
                                 .scaleEffect(canSendMessage ? 1.0 : 0.94)

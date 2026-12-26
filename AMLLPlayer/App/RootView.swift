@@ -63,7 +63,7 @@ struct RootView: View {
             model.prepare()
         }
         .onOpenURL { url in
-            if url == LockScreenLyricsAttributes.playerURL {
+            if url == LockScreenLyricsAttributes.playerURL || url == LockScreenLyricsAttributes.legacyPlayerURL {
                 model.renderPreferences.configuration.showLyrics = true
                 showingPlayer = true
             } else {

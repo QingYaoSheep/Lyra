@@ -491,15 +491,15 @@ private struct MusicHomeShelf: View {
                         SIMD2(0, 1), SIMD2(0.5, 1), SIMD2(1, 1),
                     ],
                     colors: [
-                        Color(red: 0.96, green: 0.24, blue: 0.36),
-                        Color(red: 0.72, green: 0.14, blue: 0.46),
-                        Color(red: 0.28, green: 0.18, blue: 0.72),
-                        Color(red: 0.85, green: 0.12, blue: 0.28),
-                        Color(red: 0.52, green: 0.08, blue: 0.32),
-                        Color(red: 0.18, green: 0.12, blue: 0.42),
-                        Color(red: 0.26, green: 0.04, blue: 0.12),
-                        Color(red: 0.14, green: 0.03, blue: 0.12),
-                        Color(red: 0.08, green: 0.06, blue: 0.22),
+                        Color(white: 0.34),
+                        Color(white: 0.24),
+                        Color(white: 0.18),
+                        Color(white: 0.22),
+                        Color(white: 0.15),
+                        Color(white: 0.11),
+                        Color(white: 0.09),
+                        Color(white: 0.06),
+                        Color(white: 0.04),
                     ],
                     smoothsColors: true
                 )
@@ -512,7 +512,7 @@ private struct MusicHomeShelf: View {
                         lineWidth: 0.75
                     )
             }
-            .shadow(color: MusicProductStyle.filledAccent.opacity(0.32), radius: 18, y: 8)
+            .shadow(color: Color.black.opacity(0.28), radius: 18, y: 8)
         }
         .buttonStyle(MusicTactilePressStyle(pressedScale: 0.98))
         .padding(.horizontal, 20)

@@ -160,13 +160,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "AMLL Animated Artwork"
+            "value": "Lyra Animated Artwork"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "AMLL 动态封面"
+            "value": "Lyra 动态封面"
           }
         }
       }
@@ -1925,13 +1925,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "AMLL Player"
+            "value": "Lyra"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "AMLL Player"
+            "value": "Lyra"
           }
         }
       }
@@ -3790,7 +3790,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "AMLL 会从 Apple 公开网页资源中查找 AMPWebPlay 令牌，过程不会运行网页脚本。手动填写的令牌优先。检查格式和到期时间无法确认签名。非公开接口可能变更，也可能受地区或账号限制。"
+            "value": "Lyra 会从 Apple 公开网页资源中查找 AMPWebPlay 令牌，过程不会运行网页脚本。手动填写的令牌优先。检查格式和到期时间无法确认签名。非公开接口可能变更，也可能受地区或账号限制。"
           }
         }
       }
@@ -7470,13 +7470,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Do not enter a Client Secret in an iPhone app. Native apps cannot keep it secret, so AMLL uses Spotify's PKCE flow and stores only the resulting token in Keychain. A Client Secret belongs on a trusted server only."
+            "value": "Do not enter a Client Secret in an iPhone app. Native apps cannot keep it secret, so Lyra uses Spotify's PKCE flow and stores only the resulting token in Keychain. A Client Secret belongs on a trusted server only."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "请勿在 iPhone 应用中输入 Client Secret。原生应用无法安全保密它，因此 AMLL 使用 Spotify 的 PKCE 流程，只在钥匙串中保存授权令牌。Client Secret 只能放在可信服务器上。"
+            "value": "请勿在 iPhone 应用中输入 Client Secret。原生应用无法安全保密它，因此 Lyra 使用 Spotify 的 PKCE 流程，只在钥匙串中保存授权令牌。Client Secret 只能放在可信服务器上。"
           }
         }
       }
@@ -7567,13 +7567,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "AMLL-Settings.json"
+            "value": "Lyra-Settings.json"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "AMLL-设置.json"
+            "value": "Lyra-设置.json"
           }
         }
       }
@@ -7633,13 +7633,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The selected file could not be read as valid AMLL settings. Your existing settings were kept."
+            "value": "The selected file could not be read as valid Lyra settings. Your existing settings were kept."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "所选文件无法识别为有效的 AMLL 设置文件，已保留当前设置。"
+            "value": "所选文件无法识别为有效的 Lyra 设置文件，已保留当前设置。"
           }
         }
       }
@@ -9139,13 +9139,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "About AMLL"
+            "value": "About Lyra"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "关于 AMLL"
+            "value": "关于 Lyra"
           }
         }
       }
@@ -11922,13 +11922,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Once authorized, AMLL syncs songs and lyrics from the Music app. Playlist and search availability depend on this build configuration."
+            "value": "Once authorized, Lyra syncs songs and lyrics from the Music app. Playlist and search availability depend on this build configuration."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "授权后，AMLL 会同步系统音乐 App 的歌曲和歌词。歌单和搜索能否使用，取决于当前安装版本的配置。"
+            "value": "授权后，Lyra 会同步系统音乐 App 的歌曲和歌词。歌单和搜索能否使用，取决于当前安装版本的配置。"
           }
         }
       }
@@ -15705,13 +15705,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Finish signing in, then return to AMLL."
+            "value": "Finish signing in, then return to Lyra."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "请完成扫码后返回 AMLL"
+            "value": "请完成扫码后返回 Lyra"
           }
         }
       }
@@ -16030,7 +16030,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "这里显示系统音乐 App 的当前曲目。请到系统音乐 App 查看完整队列。AMLL 无法读取或调整那部分队列。"
+            "value": "这里显示系统音乐 App 的当前曲目。请到系统音乐 App 查看完整队列。Lyra 无法读取或调整那部分队列。"
           }
         }
       }
@@ -17822,6 +17822,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "未命名歌单"
+          }
+        }
+      }
+    },
+    "关于 Lyra": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "About Lyra"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关于 Lyra"
           }
         }
       }

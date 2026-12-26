@@ -1,7 +1,7 @@
 name: AMLLPlayer
 
 options:
-  bundleIdPrefix: net.stevexmh
+  bundleIdPrefix: com.qingyaosheep
   deploymentTarget:
     iOS: "18.0"
   xcodeVersion: "27.0"
@@ -54,7 +54,7 @@ targets:
       Release: Configuration/Base.xcconfig
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: net.stevexmh.amllplayer
+        PRODUCT_BUNDLE_IDENTIFIER: com.qingyaosheep.lyra
         PRODUCT_NAME: AMLLPlayer
         SWIFT_OBJC_BRIDGING_HEADER: AMLLPlayer/Rendering/ArtworkTap.h
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
@@ -75,8 +75,8 @@ targets:
         AVInitialRouteSharingPolicy: LongFormAudio
         NSSupportsLiveActivities: true
         NSSupportsLiveActivitiesFrequentUpdates: true
-        NSAppleMusicUsageDescription: 允许 AMLL 访问 Apple Music 资料库并同步系统音乐播放与歌词。
-        CFBundleDisplayName: AMLL Player
+        NSAppleMusicUsageDescription: 允许 Lyra 访问 Apple Music 资料库并同步系统音乐播放与歌词。
+        CFBundleDisplayName: Lyra
         AMLLBuildCommit: $(AMLL_BUILD_COMMIT)
         CADisableMinimumFrameDurationOnPhone: true
         UISupportedInterfaceOrientations:
@@ -92,6 +92,7 @@ targets:
           - CFBundleTypeRole: Editor
             CFBundleURLName: Spotify
             CFBundleURLSchemes:
+              - lyra
               - amllplayer
         LSApplicationCategoryType: public.app-category.music
         LSApplicationQueriesSchemes:
@@ -135,7 +136,7 @@ targets:
       - path: SharedLockScreenLyrics
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: net.stevexmh.amllplayer.lockscreenlyrics
+        PRODUCT_BUNDLE_IDENTIFIER: com.qingyaosheep.lyra.lockscreenlyrics
         PRODUCT_NAME: LockScreenLyricsWidget
         CURRENT_PROJECT_VERSION: 1
         MARKETING_VERSION: 1.0.0
@@ -168,7 +169,7 @@ targets:
     settings:
       base:
         BUNDLE_LOADER: $(TEST_HOST)
-        PRODUCT_BUNDLE_IDENTIFIER: net.stevexmh.amllplayer.tests
+        PRODUCT_BUNDLE_IDENTIFIER: com.qingyaosheep.lyra.tests
         PRODUCT_NAME: AMLLPlayerTests
         GENERATE_INFOPLIST_FILE: YES
         TEST_HOST: $(BUILT_PRODUCTS_DIR)/AMLLPlayer.app/AMLLPlayer
@@ -185,7 +186,7 @@ targets:
       Release: Configuration/Base.xcconfig
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: net.stevexmh.amllplayer.uitests
+        PRODUCT_BUNDLE_IDENTIFIER: com.qingyaosheep.lyra.uitests
         PRODUCT_NAME: AMLLPlayerUITests
         GENERATE_INFOPLIST_FILE: YES
         TEST_TARGET_NAME: AMLLPlayer

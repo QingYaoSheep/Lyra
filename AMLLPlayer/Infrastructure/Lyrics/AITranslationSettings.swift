@@ -354,7 +354,7 @@ final class AITranslationCredentials {
     private(set) var revision = 0
 
     init(storeFactory: @Sendable (AITranslationProvider) -> any SpotifySessionDataStoring = { provider in
-        KeychainSpotifySessionStore(service: "net.stevexmh.amllplayer.ai-translation", account: "apikey-\(provider.rawValue)")
+        KeychainSpotifySessionStore(service: "com.qingyaosheep.lyra.ai-translation", account: "apikey-\(provider.rawValue)")
     }) {
         var mapped: [AITranslationProvider: any SpotifySessionDataStoring] = [:]
         for provider in AITranslationProvider.allCases {

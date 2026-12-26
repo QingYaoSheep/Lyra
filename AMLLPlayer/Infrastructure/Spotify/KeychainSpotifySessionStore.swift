@@ -12,7 +12,7 @@ struct KeychainSpotifySessionStore: SpotifySessionDataStoring {
     private let account: String
 
     init(
-        service: String = "net.stevexmh.amllplayer.spotify",
+        service: String = "com.qingyaosheep.lyra.spotify",
         account: String = "session"
     ) {
         self.service = service

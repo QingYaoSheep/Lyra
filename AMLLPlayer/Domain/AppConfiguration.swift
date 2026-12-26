@@ -1,7 +1,9 @@
 import Foundation
 
 struct AppConfiguration: Equatable, Sendable {
-    static let defaultRedirectURI = URL(string: "amllplayer://spotify-callback")!
+    static let defaultRedirectURI = URL(string: "lyra://spotify-callback")!
+    static let legacyRedirectURI = URL(string: "amllplayer://spotify-callback")!
+    static let allowedRedirectURIs: Set<URL> = [defaultRedirectURI, legacyRedirectURI]
 
     let spotifyClientID: String?
     let spotifyRedirectURI: URL
@@ -16,7 +18,7 @@ struct AppConfiguration: Equatable, Sendable {
         else {
             return .notConfigured
         }
-        guard spotifyRedirectURI == Self.defaultRedirectURI else {
+        guard Self.allowedRedirectURIs.contains(spotifyRedirectURI) else {
             return .invalidRedirectURI
         }
         return nil
@@ -49,7 +51,7 @@ struct AppConfiguration: Equatable, Sendable {
     static let preview = AppConfiguration(
         infoDictionary: [
             "SpotifyClientID": "preview-client",
-            "SpotifyRedirectURI": "amllplayer://spotify-callback",
+            "SpotifyRedirectURI": "lyra://spotify-callback",
         ]
     )
 }

@@ -118,7 +118,7 @@ struct SettingsIconBadge: View {
         let usesDarkSurface = colorScheme == .dark || quickSettingsNavigation != nil
         ZStack {
             RoundedRectangle(cornerRadius: SettingsCorners.badge, style: .continuous)
-                .fill(color.opacity(usesDarkSurface ? 0.22 : 0.13))
+                .fill(color.opacity(usesDarkSurface ? 0.14 : 0.08))
             if busy {
                 ProgressView()
                     .controlSize(.small)
@@ -244,7 +244,7 @@ struct SettingsActionLabel: View {
             if style == .primary {
                 HStack(spacing: 10) {
                     if busy {
-                        ProgressView().tint(.white)
+                        ProgressView().tint(MusicProductStyle.filledAccentForeground)
                             .controlSize(.small)
                             .accessibilityHidden(true)
                     } else {
@@ -254,7 +254,7 @@ struct SettingsActionLabel: View {
                     }
                     Text(title).font(.body.weight(.semibold))
                 }
-                .foregroundStyle(Color.white)
+                .foregroundStyle(MusicProductStyle.filledAccentForeground)
                 .frame(maxWidth: .infinity, minHeight: 54)
                 .padding(.horizontal, 20)
                 .background(
@@ -305,6 +305,7 @@ private struct SettingsToggleStyle: ToggleStyle {
                 configuration.label.frame(maxWidth: .infinity, alignment: .leading)
                 Toggle(isOn: configuration.$isOn) { EmptyView() }
                     .toggleStyle(.switch)
+                    .tint(MusicProductStyle.controlTrackAccent)
                     .labelsHidden()
                     .fixedSize()
                     .allowsHitTesting(false)
@@ -319,6 +320,7 @@ private struct SettingsToggleStyle: ToggleStyle {
         .accessibilityRepresentation {
             Toggle(isOn: configuration.$isOn) { configuration.label }
                 .toggleStyle(.switch)
+                .tint(MusicProductStyle.controlTrackAccent)
         }
     }
 }

@@ -309,7 +309,7 @@ struct AppleMusicWebUpgradeBanner: View {
                     } label: {
                         Text("网页登录")
                             .font(.caption.weight(.semibold))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(MusicProductStyle.filledAccentForeground)
                             .padding(.horizontal, 14)
                             .padding(.vertical, 6)
                             .background(MusicProductStyle.filledAccent, in: Capsule())

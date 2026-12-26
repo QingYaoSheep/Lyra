@@ -91,9 +91,9 @@ final class AppleLyricsCredentials {
     private let media: any SpotifySessionDataStoring
     private let automatic: any SpotifySessionDataStoring
     private(set) var generation = UUID()
-    init(manual: any SpotifySessionDataStoring = KeychainSpotifySessionStore(service: "net.stevexmh.amllplayer.lyrics", account: "manual-bearer"),
-         media: any SpotifySessionDataStoring = KeychainSpotifySessionStore(service: "net.stevexmh.amllplayer.lyrics", account: "media-user-token"),
-         automatic: any SpotifySessionDataStoring = KeychainSpotifySessionStore(service: "net.stevexmh.amllplayer.lyrics", account: "automatic-bearer"))
+    init(manual: any SpotifySessionDataStoring = KeychainSpotifySessionStore(service: "com.qingyaosheep.lyra.lyrics", account: "manual-bearer"),
+         media: any SpotifySessionDataStoring = KeychainSpotifySessionStore(service: "com.qingyaosheep.lyra.lyrics", account: "media-user-token"),
+         automatic: any SpotifySessionDataStoring = KeychainSpotifySessionStore(service: "com.qingyaosheep.lyra.lyrics", account: "automatic-bearer"))
     {
         self.manual = manual; self.media = media; self.automatic = automatic
     }

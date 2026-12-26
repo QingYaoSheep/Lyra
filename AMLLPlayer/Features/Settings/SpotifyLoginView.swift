@@ -130,7 +130,7 @@ struct SpotifyLoginView: View {
 
                 SettingsInfoRow(
                     title: "Bundle ID",
-                    value: Bundle.main.bundleIdentifier ?? "net.stevexmh.amllplayer",
+                    value: Bundle.main.bundleIdentifier ?? "com.qingyaosheep.lyra",
                     monospacedValue: true,
                     selectable: true
                 )

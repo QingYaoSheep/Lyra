@@ -32,15 +32,15 @@ struct MusicHomeFMCard: View {
                         SIMD2(0, 1), SIMD2(0.5, 1), SIMD2(1, 1),
                     ],
                     colors: [
-                        Color(red: 0.96, green: 0.25, blue: 0.39),
-                        Color(red: 0.78, green: 0.12, blue: 0.36),
-                        Color(red: 0.44, green: 0.14, blue: 0.58),
-                        Color(red: 0.68, green: 0.09, blue: 0.24),
-                        Color(red: 0.40, green: 0.06, blue: 0.22),
-                        Color(red: 0.24, green: 0.08, blue: 0.36),
-                        Color(red: 0.16, green: 0.03, blue: 0.08),
-                        Color(red: 0.11, green: 0.02, blue: 0.06),
-                        Color(red: 0.08, green: 0.03, blue: 0.14),
+                        Color(white: 0.32),
+                        Color(white: 0.22),
+                        Color(white: 0.16),
+                        Color(white: 0.20),
+                        Color(white: 0.14),
+                        Color(white: 0.11),
+                        Color(white: 0.08),
+                        Color(white: 0.05),
+                        Color(white: 0.04),
                     ],
                     smoothsColors: true
                 )
@@ -116,7 +116,7 @@ struct MusicHomeFMCard: View {
                         lineWidth: 0.75
                     )
             }
-            .shadow(color: MusicProductStyle.filledAccent.opacity(0.36), radius: 22, y: 12)
+            .shadow(color: Color.black.opacity(0.32), radius: 22, y: 12)
         }
         .buttonStyle(MusicTactilePressStyle(pressedScale: 0.975))
         .disabled(model.netEasePlayback.isStartingRadio)

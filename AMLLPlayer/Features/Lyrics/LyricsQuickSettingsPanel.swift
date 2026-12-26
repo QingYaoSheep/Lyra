@@ -1455,7 +1455,7 @@ struct QuickSettingsControlLabel: View {
             if let indicator {
                 Image(systemName: indicator)
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(selected ? accentColor : .white.opacity(0.55))
+                    .foregroundStyle(selected ? Color.black.opacity(0.68) : .white.opacity(0.55))
                     .accessibilityHidden(true)
             }
         }
@@ -1695,7 +1695,7 @@ private struct QuickSettingsIconTile: View {
                 .fill(selected ? .white.opacity(0.94) : (unselectedFill ?? .white.opacity(0.14)))
             Image(systemName: symbol)
                 .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(selected ? accent : .white)
+                .foregroundStyle(selected ? Color.black.opacity(0.88) : .white)
         }
         .frame(width: size, height: size)
         .accessibilityHidden(true)

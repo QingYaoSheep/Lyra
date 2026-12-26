@@ -7,8 +7,8 @@
     {
       "value" : {
         "linear-gradient" : [
-          "display-p3:0.99216,0.40392,0.41176,1.00000",
-          "display-p3:0.96078,0.19608,0.26275,1.00000"
+          "display-p3:1.00000,1.00000,1.00000,1.00000",
+          "display-p3:0.94510,0.94902,0.95686,1.00000"
         ],
         "orientation" : {
           "start" : {
@@ -24,22 +24,37 @@
     },
     {
       "appearance" : "dark",
-      "value" : "system-dark"
+      "value" : {
+        "linear-gradient" : [
+          "display-p3:0.09804,0.09804,0.10980,1.00000",
+          "display-p3:0.03529,0.03529,0.04314,1.00000"
+        ],
+        "orientation" : {
+          "start" : {
+            "x" : 0.5,
+            "y" : 0.0
+          },
+          "stop" : {
+            "x" : 0.5,
+            "y" : 1.0
+          }
+        }
+      }
     }
   ],
   "groups" : [
     {
       "blur-material-specializations" : [
         {
-          "value" : 0.15
+          "value" : 0.14
         },
         {
           "appearance" : "dark",
-          "value" : 0.2
+          "value" : 0.18
         },
         {
           "appearance" : "tinted",
-          "value" : 0.32
+          "value" : 0.3
         }
       ],
       "layers" : [
@@ -47,15 +62,9 @@
           "fill-specializations" : [
             {
               "value" : {
-                "automatic-gradient" : "extended-gray:1.00000,1.00000"
-              }
-            },
-            {
-              "appearance" : "dark",
-              "value" : {
                 "linear-gradient" : [
-                  "display-p3:1.00000,0.45490,0.43922,1.00000",
-                  "display-p3:0.96078,0.21569,0.29412,1.00000"
+                  "display-p3:0.12549,0.12549,0.14118,1.00000",
+                  "display-p3:0.03922,0.03922,0.04706,1.00000"
                 ],
                 "orientation" : {
                   "start" : {
@@ -70,6 +79,12 @@
               }
             },
             {
+              "appearance" : "dark",
+              "value" : {
+                "automatic-gradient" : "extended-gray:1.00000,1.00000"
+              }
+            },
+            {
               "appearance" : "tinted",
               "value" : {
                 "solid" : "extended-gray:1.00000,1.00000"
@@ -78,8 +93,8 @@
           ],
           "glass" : true,
           "hidden" : false,
-          "image-name" : "note.svg",
-          "name" : "note",
+          "image-name" : "lyra-stem.svg",
+          "name" : "lyra-stem",
           "position" : {
             "scale" : 1,
             "translation-in-points" : [
@@ -90,31 +105,31 @@
         }
       ],
       "lighting" : "individual",
-      "name" : "Music Note",
+      "name" : "Lyra Stem",
       "refractivity" : {
-        "depth" : 0.2,
+        "depth" : 0.18,
         "enabled" : true,
-        "strength" : 0.35
+        "strength" : 0.34
       },
       "shadow-specializations" : [
         {
           "value" : {
-            "kind" : "layer-color",
-            "opacity" : 0.55
+            "kind" : "neutral",
+            "opacity" : 0.28
           }
         },
         {
           "appearance" : "dark",
           "value" : {
             "kind" : "neutral",
-            "opacity" : 0.7
+            "opacity" : 0.65
           }
         },
         {
           "appearance" : "tinted",
           "value" : {
             "kind" : "neutral",
-            "opacity" : 0.42
+            "opacity" : 0.4
           }
         }
       ],
@@ -123,21 +138,21 @@
         {
           "value" : {
             "enabled" : true,
-            "value" : 0.22
+            "value" : 0.16
           }
         },
         {
           "appearance" : "dark",
           "value" : {
             "enabled" : true,
-            "value" : 0.34
+            "value" : 0.24
           }
         },
         {
           "appearance" : "tinted",
           "value" : {
             "enabled" : true,
-            "value" : 0.68
+            "value" : 0.64
           }
         }
       ]
@@ -161,15 +176,9 @@
           "fill-specializations" : [
             {
               "value" : {
-                "automatic-gradient" : "extended-gray:1.00000,1.00000"
-              }
-            },
-            {
-              "appearance" : "dark",
-              "value" : {
                 "linear-gradient" : [
-                  "display-p3:1.00000,0.45490,0.43922,1.00000",
-                  "display-p3:0.96078,0.21569,0.29412,1.00000"
+                  "display-p3:0.15686,0.15686,0.17255,1.00000",
+                  "display-p3:0.05490,0.05490,0.06667,1.00000"
                 ],
                 "orientation" : {
                   "start" : {
@@ -184,16 +193,22 @@
               }
             },
             {
+              "appearance" : "dark",
+              "value" : {
+                "automatic-gradient" : "extended-gray:0.97000,1.00000"
+              }
+            },
+            {
               "appearance" : "tinted",
               "value" : {
-                "solid" : "extended-gray:1.00000,1.00000"
+                "solid" : "extended-gray:0.98000,1.00000"
               }
             }
           ],
           "glass" : true,
           "hidden" : false,
-          "image-name" : "lyrics-active.svg",
-          "name" : "lyrics-active",
+          "image-name" : "lyra-arm.svg",
+          "name" : "lyra-arm",
           "position" : {
             "scale" : 1,
             "translation-in-points" : [
@@ -204,31 +219,31 @@
         }
       ],
       "lighting" : "individual",
-      "name" : "Active Lyric",
+      "name" : "Lyra Arm",
       "refractivity" : {
-        "depth" : 0.3,
+        "depth" : 0.28,
         "enabled" : true,
         "strength" : 0.3
       },
       "shadow-specializations" : [
         {
           "value" : {
-            "kind" : "layer-color",
-            "opacity" : 0.5
+            "kind" : "neutral",
+            "opacity" : 0.24
           }
         },
         {
           "appearance" : "dark",
           "value" : {
             "kind" : "neutral",
-            "opacity" : 0.65
+            "opacity" : 0.6
           }
         },
         {
           "appearance" : "tinted",
           "value" : {
             "kind" : "neutral",
-            "opacity" : 0.4
+            "opacity" : 0.36
           }
         }
       ],
@@ -237,21 +252,21 @@
         {
           "value" : {
             "enabled" : true,
-            "value" : 0.24
+            "value" : 0.2
           }
         },
         {
           "appearance" : "dark",
           "value" : {
             "enabled" : true,
-            "value" : 0.36
+            "value" : 0.28
           }
         },
         {
           "appearance" : "tinted",
           "value" : {
             "enabled" : true,
-            "value" : 0.66
+            "value" : 0.68
           }
         }
       ]
@@ -259,15 +274,15 @@
     {
       "blur-material-specializations" : [
         {
-          "value" : 0.24
+          "value" : 0.22
         },
         {
           "appearance" : "dark",
-          "value" : 0.28
+          "value" : 0.26
         },
         {
           "appearance" : "tinted",
-          "value" : 0.4
+          "value" : 0.38
         }
       ],
       "layers" : [
@@ -275,15 +290,9 @@
           "fill-specializations" : [
             {
               "value" : {
-                "solid" : "extended-gray:0.96000,0.92000"
-              }
-            },
-            {
-              "appearance" : "dark",
-              "value" : {
                 "linear-gradient" : [
-                  "display-p3:0.98039,0.40000,0.40000,0.92000",
-                  "display-p3:0.92157,0.20000,0.28235,0.92000"
+                  "display-p3:0.24000,0.24000,0.26000,0.92000",
+                  "display-p3:0.11000,0.11000,0.12500,0.92000"
                 ],
                 "orientation" : {
                   "start" : {
@@ -295,6 +304,12 @@
                     "y" : 1.0
                   }
                 }
+              }
+            },
+            {
+              "appearance" : "dark",
+              "value" : {
+                "solid" : "extended-gray:0.92000,0.90000"
               }
             },
             {
@@ -306,8 +321,8 @@
           ],
           "glass" : true,
           "hidden" : false,
-          "image-name" : "lyrics-secondary.svg",
-          "name" : "lyrics-secondary",
+          "image-name" : "lyra-strings.svg",
+          "name" : "lyra-strings",
           "position" : {
             "scale" : 1,
             "translation-in-points" : [
@@ -318,31 +333,31 @@
         }
       ],
       "lighting" : "individual",
-      "name" : "Lyric Lines",
+      "name" : "Lyra Strings",
       "refractivity" : {
-        "depth" : 0.5,
+        "depth" : 0.44,
         "enabled" : true,
-        "strength" : 0.22
+        "strength" : 0.24
       },
       "shadow-specializations" : [
         {
           "value" : {
-            "kind" : "layer-color",
-            "opacity" : 0.38
+            "kind" : "neutral",
+            "opacity" : 0.18
           }
         },
         {
           "appearance" : "dark",
           "value" : {
             "kind" : "neutral",
-            "opacity" : 0.5
+            "opacity" : 0.46
           }
         },
         {
           "appearance" : "tinted",
           "value" : {
             "kind" : "neutral",
-            "opacity" : 0.3
+            "opacity" : 0.28
           }
         }
       ],
@@ -351,21 +366,21 @@
         {
           "value" : {
             "enabled" : true,
-            "value" : 0.42
+            "value" : 0.34
           }
         },
         {
           "appearance" : "dark",
           "value" : {
             "enabled" : true,
-            "value" : 0.48
+            "value" : 0.42
           }
         },
         {
           "appearance" : "tinted",
           "value" : {
             "enabled" : true,
-            "value" : 0.78
+            "value" : 0.76
           }
         }
       ]

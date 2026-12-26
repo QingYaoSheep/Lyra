@@ -251,6 +251,7 @@ struct AppleMusicLoginView: View {
                             }
                             .buttonStyle(.borderedProminent)
                             .tint(MusicProductStyle.filledAccent)
+                            .foregroundStyle(MusicProductStyle.filledAccentForeground)
                             .disabled(isBusy || isValidatingWebToken || manualMediaToken.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
 
                             Spacer()

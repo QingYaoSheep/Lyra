@@ -409,7 +409,7 @@ struct NetEaseConversationView: View {
                             .font(.caption.weight(.bold))
                     }
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(MusicProductStyle.filledAccentForeground)
                     .frame(maxWidth: .infinity, minHeight: 44)
                     .background(MusicProductStyle.filledAccent, in: Capsule())
                 }
@@ -539,7 +539,7 @@ struct NetEaseConversationView: View {
                             } else {
                                 Image(systemName: "arrow.up")
                                     .font(.system(size: 15, weight: .bold))
-                                    .foregroundStyle(.white)
+                                    .foregroundStyle(canSend ? MusicProductStyle.filledAccentForeground : .white)
                                     .frame(width: 32, height: 32)
                                     .background(canSend ? MusicProductStyle.filledAccent : Color.secondary.opacity(0.28), in: Circle())
                                     .scaleEffect(canSend ? 1.0 : 0.94)
@@ -718,7 +718,10 @@ struct IMessageBubbleShape: Shape {
 enum IMessageStyle {
     static func outgoingFill() -> LinearGradient {
         LinearGradient(
-            colors: [MusicProductStyle.accent, MusicProductStyle.filledAccent],
+            colors: [
+                Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.28, alpha: 1) : UIColor(white: 0.22, alpha: 1) }),
+                Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.20, alpha: 1) : UIColor(white: 0.13, alpha: 1) }),
+            ],
             startPoint: .top,
             endPoint: .bottom
         )

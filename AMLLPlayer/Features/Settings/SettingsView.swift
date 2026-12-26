@@ -237,7 +237,7 @@ struct SettingsView: View {
 
                     NavigationLink { MusicAboutView() } label: {
                         SettingsRowLabel(
-                            title: "关于 AMLL",
+                            title: "关于 Lyra",
                             icon: "info.circle",
                             iconColor: MusicProductStyle.accent,
                             value: appVersion,
@@ -795,7 +795,7 @@ struct MusicHelpView: View {
 }
 
 struct MusicAboutView: View {
-    private let root = "https://github.com/QingYaoSheep/amll-player"
+    private let root = "https://github.com/QingYaoSheep/Lyra"
     @State private var versionTapCount = 0
     @State private var diagnosticStatusMessage: String?
 
@@ -815,7 +815,7 @@ struct MusicAboutView: View {
                         .accessibilityHidden(true)
 
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("AMLL")
+                        Text("Lyra")
                             .font(.title2.bold())
                         HStack(spacing: 6) {
                             Text("settings.version")
@@ -886,7 +886,7 @@ struct MusicAboutView: View {
                 }
             }
         }
-        .navigationTitle("关于 AMLL")
+        .navigationTitle("关于 Lyra")
     }
 
     private var versionString: String {

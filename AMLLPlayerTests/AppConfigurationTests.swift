@@ -7,15 +7,23 @@ final class AppConfigurationTests: XCTestCase {
         let configuration = AppConfiguration(
             infoDictionary: [
                 "SpotifyClientID": "client-for-test",
-                "SpotifyRedirectURI": "amllplayer://spotify-callback",
+                "SpotifyRedirectURI": "lyra://spotify-callback",
             ]
         )
 
         XCTAssertTrue(configuration.isSpotifyConfigured)
         XCTAssertEqual(
             configuration.spotifyRedirectURI.absoluteString,
-            "amllplayer://spotify-callback"
+            "lyra://spotify-callback"
         )
+
+        let legacyConfiguration = AppConfiguration(
+            infoDictionary: [
+                "SpotifyClientID": "client-for-test",
+                "SpotifyRedirectURI": "amllplayer://spotify-callback",
+            ]
+        )
+        XCTAssertTrue(legacyConfiguration.isSpotifyConfigured)
     }
 
     func testMissingClientIDIsNotConfigured() {
@@ -44,7 +52,7 @@ final class AppConfigurationTests: XCTestCase {
         let configuration = AppConfiguration(
             infoDictionary: [
                 "SpotifyClientID": "runtime-client",
-                "SpotifyRedirectURI": "amllplayer:",
+                "SpotifyRedirectURI": "lyra:",
             ]
         )
 

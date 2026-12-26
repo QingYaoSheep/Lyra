@@ -47,56 +47,56 @@ struct SearchMoodCategory: Identifiable, Hashable, Sendable {
             title: String(localized: "华语流行"),
             query: "华语流行",
             symbol: "music.mic",
-            colors: [Color(red: 0.96, green: 0.28, blue: 0.38), Color(red: 0.78, green: 0.14, blue: 0.44), Color(red: 0.46, green: 0.10, blue: 0.36)]
+            colors: [Color(white: 0.34), Color(white: 0.22), Color(white: 0.12)]
         ),
         .init(
             id: "midnight",
             title: String(localized: "深夜情绪"),
             query: "深夜",
             symbol: "moon.stars.fill",
-            colors: [Color(red: 0.22, green: 0.20, blue: 0.68), Color(red: 0.12, green: 0.12, blue: 0.42), Color(red: 0.36, green: 0.16, blue: 0.56)]
+            colors: [Color(white: 0.24), Color(white: 0.15), Color(white: 0.08)]
         ),
         .init(
             id: "indie",
             title: String(localized: "独立摇滚"),
             query: "Indie Rock",
             symbol: "guitars.fill",
-            colors: [Color(red: 0.95, green: 0.48, blue: 0.16), Color(red: 0.78, green: 0.22, blue: 0.20), Color(red: 0.48, green: 0.14, blue: 0.22)]
+            colors: [Color(white: 0.38), Color(white: 0.25), Color(white: 0.15)]
         ),
         .init(
             id: "jazz",
             title: String(localized: "爵士轻音"),
             query: "Jazz",
             symbol: "music.quarternote.3",
-            colors: [Color(red: 0.14, green: 0.58, blue: 0.62), Color(red: 0.08, green: 0.32, blue: 0.46), Color(red: 0.18, green: 0.22, blue: 0.38)]
+            colors: [Color(white: 0.28), Color(white: 0.18), Color(white: 0.10)]
         ),
         .init(
             id: "rnb",
             title: String(localized: "R&B 灵魂"),
             query: "R&B",
             symbol: "waveform.path.ecg",
-            colors: [Color(red: 0.62, green: 0.24, blue: 0.86), Color(red: 0.38, green: 0.14, blue: 0.64), Color(red: 0.82, green: 0.24, blue: 0.52)]
+            colors: [Color(white: 0.32), Color(white: 0.20), Color(white: 0.11)]
         ),
         .init(
             id: "electronic",
             title: String(localized: "电子律动"),
             query: "Electronic",
             symbol: "bolt.horizontal.fill",
-            colors: [Color(red: 0.10, green: 0.70, blue: 0.88), Color(red: 0.16, green: 0.38, blue: 0.82), Color(red: 0.10, green: 0.18, blue: 0.48)]
+            colors: [Color(white: 0.26), Color(white: 0.17), Color(white: 0.09)]
         ),
         .init(
             id: "anime",
             title: String(localized: "动漫原声"),
             query: "Anime",
             symbol: "sparkles",
-            colors: [Color(red: 0.98, green: 0.36, blue: 0.62), Color(red: 0.82, green: 0.26, blue: 0.74), Color(red: 0.48, green: 0.28, blue: 0.86)]
+            colors: [Color(white: 0.36), Color(white: 0.23), Color(white: 0.13)]
         ),
         .init(
             id: "classical",
             title: String(localized: "古典器乐"),
             query: "Classical",
             symbol: "pianokeys",
-            colors: [Color(red: 0.26, green: 0.48, blue: 0.44), Color(red: 0.16, green: 0.30, blue: 0.34), Color(red: 0.34, green: 0.36, blue: 0.26)]
+            colors: [Color(white: 0.30), Color(white: 0.19), Color(white: 0.10)]
         ),
     ]
 }
@@ -500,17 +500,10 @@ struct MusicSearchTopHitCard: View {
                         } label: {
                             Image(systemName: "play.fill")
                                 .font(.system(size: 15, weight: .bold))
-                                .foregroundStyle(.white)
+                                .foregroundStyle(MusicProductStyle.filledAccentForeground)
                                 .frame(width: 42, height: 42)
-                                .background(
-                                    LinearGradient(
-                                        colors: [accentGlow, MusicProductStyle.filledAccent],
-                                        startPoint: .topLeading,
-                                        endPoint: .bottomTrailing
-                                    ),
-                                    in: Circle()
-                                )
-                                .shadow(color: accentGlow.opacity(0.42), radius: 10, y: 4)
+                                .background(MusicProductStyle.filledAccent, in: Circle())
+                                .shadow(color: Color.black.opacity(0.24), radius: 10, y: 4)
                         }
                         .buttonStyle(MusicTactilePressStyle(pressedScale: 0.92))
                         .accessibilityLabel(Text("player.play") + Text(" " + row.item.name))

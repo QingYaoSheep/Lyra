@@ -25,13 +25,27 @@ import XCTest
         XCTAssertEqual(MusicCatalogText.description("<p>A &amp; B<br>Live</p>"), "A & B\nLive")
         XCTAssertNil(MusicCatalogText.description("<p> </p>"))
         let fill = try XCTUnwrap(UIColor(named: "MusicAccentFill"))
-        for style in [UIUserInterfaceStyle.light, .dark] {
+        let foreground = try XCTUnwrap(UIColor(named: "MusicAccentForeground"))
+        func luminance(of color: UIColor) -> (CGFloat, CGFloat, CGFloat, CGFloat) {
             var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
-            XCTAssertTrue(fill.resolvedColor(with: .init(userInterfaceStyle: style)).getRed(&red, green: &green, blue: &blue, alpha: &alpha))
-            func linear(_ value: CGFloat) -> CGFloat { value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4) }
-            let luminance = linear(red) * 0.2126 + linear(green) * 0.7152 + linear(blue) * 0.0722
-            XCTAssertGreaterThanOrEqual(1.05 / (luminance + 0.05), 4.5, "Normal-size white button text must remain readable")
-            XCTAssertEqual(alpha, 1)
+            XCTAssertTrue(color.getRed(&red, green: &green, blue: &blue, alpha: &alpha))
+            func linear(_ value: CGFloat) -> CGFloat {
+                value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
+            }
+            let l = linear(red) * 0.2126 + linear(green) * 0.7152 + linear(blue) * 0.0722
+            let chroma = max(red, max(green, blue)) - min(red, min(green, blue))
+            return (l, alpha, chroma, red)
+        }
+        for style in [UIUserInterfaceStyle.light, .dark] {
+            let traits = UITraitCollection(userInterfaceStyle: style)
+            let (fillL, fillAlpha, fillChroma, _) = luminance(of: fill.resolvedColor(with: traits))
+            let (fgL, fgAlpha, fgChroma, _) = luminance(of: foreground.resolvedColor(with: traits))
+            let contrast = (max(fillL, fgL) + 0.05) / (min(fillL, fgL) + 0.05)
+            XCTAssertGreaterThanOrEqual(contrast, 4.5, "Filled monochrome CTA foreground must remain readable")
+            XCTAssertLessThan(fillChroma, 0.05, "Monochrome accent fill must remain neutral black/white/gray")
+            XCTAssertLessThan(fgChroma, 0.05, "Monochrome accent foreground must remain neutral black/white/gray")
+            XCTAssertEqual(fillAlpha, 1)
+            XCTAssertEqual(fgAlpha, 1)
         }
     }
 }

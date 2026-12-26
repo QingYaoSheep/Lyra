@@ -218,7 +218,7 @@ struct NetEaseSharedSongCard: View {
                     } label: {
                         Image(systemName: model.netEasePlayback.isListeningTogether ? "text.line.first.and.arrowtriangle.forward" : "play.fill")
                             .font(.system(size: 14, weight: .bold))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(MusicProductStyle.filledAccentForeground)
                             .frame(width: 36, height: 36)
                             .background(MusicProductStyle.filledAccent, in: Circle())
                             .frame(minWidth: 44, minHeight: 44)

@@ -34,5 +34,6 @@ struct LockScreenLyricsAttributes: ActivityAttributes {
         var rows: [Row] { [previous, current, next].compactMap { $0 } }
     }
 
-    static let playerURL = URL(string: "amllplayer://lock-screen-lyrics")
+    static let playerURL = URL(string: "lyra://lock-screen-lyrics")
+    static let legacyPlayerURL = URL(string: "amllplayer://lock-screen-lyrics")
 }

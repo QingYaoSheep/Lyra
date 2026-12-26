@@ -84,15 +84,21 @@ for ORIENTATION_KEY in UISupportedInterfaceOrientations 'UISupportedInterfaceOri
         fi
     done
 done
+APP_DISPLAY_NAME="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$INFO_PLIST")"
+if [[ "$APP_DISPLAY_NAME" != "Lyra" ]]; then
+    echo "Unexpected application display name: $APP_DISPLAY_NAME" >&2
+    exit 1
+fi
+
 SPOTIFY_REDIRECT_URI="$(/usr/libexec/PlistBuddy -c 'Print :SpotifyRedirectURI' "$INFO_PLIST")"
-if [[ "$SPOTIFY_REDIRECT_URI" != "amllplayer://spotify-callback" ]]; then
+if [[ "$SPOTIFY_REDIRECT_URI" != "lyra://spotify-callback" ]]; then
     echo "Invalid built Spotify redirect URI: $SPOTIFY_REDIRECT_URI" >&2
     exit 1
 fi
 
-SPOTIFY_CALLBACK_SCHEME="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleURLTypes:0:CFBundleURLSchemes:0' "$INFO_PLIST")"
-if [[ "$SPOTIFY_CALLBACK_SCHEME" != "amllplayer" ]]; then
-    echo "Application does not register the Spotify callback URL scheme" >&2
+SPOTIFY_CALLBACK_SCHEMES="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleURLTypes:0:CFBundleURLSchemes' "$INFO_PLIST")"
+if [[ "$SPOTIFY_CALLBACK_SCHEMES" != *"lyra"* || "$SPOTIFY_CALLBACK_SCHEMES" != *"amllplayer"* ]]; then
+    echo "Application does not register both lyra and legacy amllplayer callback URL schemes" >&2
     exit 1
 fi
 

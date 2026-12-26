@@ -277,8 +277,8 @@ actor AITranslationClient {
             request.httpMethod = "GET"
             request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
             if cleanSettings.provider == .openrouter {
-                request.setValue("https://github.com/QingYaoSheep/amll-player", forHTTPHeaderField: "HTTP-Referer")
-                request.setValue("AMLL Player", forHTTPHeaderField: "X-Title")
+                request.setValue("https://github.com/QingYaoSheep/Lyra", forHTTPHeaderField: "HTTP-Referer")
+                request.setValue("Lyra", forHTTPHeaderField: "X-Title")
             }
             let data = try await execute(request, model: "")
             return try parseOpenAIModelIDs(from: data)
@@ -584,8 +584,8 @@ actor AITranslationClient {
     ) async throws -> AITranslationCallResult {
         let chatURL = try openAICompatibleURL(base: baseURL, endpointPath: "chat/completions", v1Default: false)
         let extraHeaders = [
-            "HTTP-Referer": "https://github.com/QingYaoSheep/amll-player",
-            "X-Title": "AMLL Player",
+            "HTTP-Referer": "https://github.com/QingYaoSheep/Lyra",
+            "X-Title": "Lyra",
         ]
         if deep {
             do {

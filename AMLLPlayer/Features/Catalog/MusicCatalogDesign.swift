@@ -154,7 +154,7 @@ struct MusicFilterPill: View {
             }
             .font(.subheadline.weight(.semibold))
             .padding(.horizontal, 16).frame(minHeight: 44)
-            .foregroundStyle(selected ? .white : .primary)
+            .foregroundStyle(selected ? MusicProductStyle.filledAccentForeground : .primary)
             .background {
                 if selected {
                     if let selectionNamespace, !reduceMotion {
@@ -167,7 +167,7 @@ struct MusicFilterPill: View {
                     Color.clear.musicLiquidGlass(in: Capsule(), interactive: true)
                 }
             }
-            .shadow(color: selected ? MusicProductStyle.filledAccent.opacity(0.28) : .clear, radius: 8, y: 3)
+            .shadow(color: selected ? Color.black.opacity(0.18) : .clear, radius: 8, y: 3)
             .contentShape(Capsule())
         }
         .buttonStyle(MusicContentButtonStyle())
