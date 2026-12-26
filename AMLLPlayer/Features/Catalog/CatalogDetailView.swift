@@ -293,9 +293,16 @@ private struct CatalogDetailContent: View {
             .frame(minWidth: 132, minHeight: 48)
             .padding(.horizontal, 18)
             .foregroundStyle(MusicProductStyle.filledAccentForeground)
-            .background(MusicProductStyle.filledAccent, in: Capsule())
-            .overlay { Capsule().strokeBorder(.white.opacity(0.22), lineWidth: 0.6) }
-            .shadow(color: Color.black.opacity(0.24), radius: 12, y: 5)
+            .background(
+                LinearGradient(
+                    colors: [accentGlow, MusicProductStyle.filledAccent],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                ),
+                in: Capsule()
+            )
+            .overlay { Capsule().strokeBorder(.white.opacity(0.28), lineWidth: 0.6) }
+            .shadow(color: accentGlow.opacity(0.38), radius: 12, y: 5)
         if [.appleMusic, .netease].contains(item.service), [.album, .playlist].contains(item.kind) {
             Button {
                 AppHaptics.shared.play(.controlTap)
@@ -306,7 +313,7 @@ private struct CatalogDetailContent: View {
             } label: {
                 Label("随机播放", systemImage: "shuffle")
                     .font(.body.weight(.semibold))
-                    .foregroundStyle(MusicProductStyle.accent)
+                    .foregroundStyle(accentGlow)
                     .frame(minWidth: 132, minHeight: 48)
                     .padding(.horizontal, 18)
             }

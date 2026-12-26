@@ -4,9 +4,6 @@ enum MusicProductStyle {
     static let accent = Color("MusicAccent")
     static let filledAccent = Color("MusicAccentFill")
     static let filledAccentForeground = Color("MusicAccentForeground")
-    static let controlTrackAccent = Color(uiColor: UIColor { traits in
-        traits.userInterfaceStyle == .dark ? UIColor(white: 0.42, alpha: 1) : UIColor(white: 0.24, alpha: 1)
-    })
     static let pageInset: CGFloat = 20
     static let sectionSpacing: CGFloat = 28
 }

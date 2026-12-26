@@ -243,9 +243,16 @@ struct Library3DPlaylistShelf: View {
                 CatalogPlayButton(model: model, item: row.item, compact: true)
                     .foregroundStyle(MusicProductStyle.filledAccentForeground)
                     .frame(width: 44, height: 44)
-                    .background(MusicProductStyle.filledAccent, in: Circle())
-                    .overlay { Circle().strokeBorder(.white.opacity(0.24), lineWidth: 0.6) }
-                    .shadow(color: Color.black.opacity(0.24), radius: 10, y: 4)
+                    .background(
+                        LinearGradient(
+                            colors: [accent, MusicProductStyle.filledAccent],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        in: Circle()
+                    )
+                    .overlay { Circle().strokeBorder(.white.opacity(0.32), lineWidth: 0.6) }
+                    .shadow(color: accent.opacity(0.40), radius: 10, y: 4)
             }
         }
         .padding(.leading, 18)

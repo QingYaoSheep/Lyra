@@ -24,28 +24,33 @@ import XCTest
     func testDescriptionIsPlainTextAndFilledControlsHaveReadableContrast() throws {
         XCTAssertEqual(MusicCatalogText.description("<p>A &amp; B<br>Live</p>"), "A & B\nLive")
         XCTAssertNil(MusicCatalogText.description("<p> </p>"))
+        let accent = try XCTUnwrap(UIColor(named: "MusicAccent"))
         let fill = try XCTUnwrap(UIColor(named: "MusicAccentFill"))
         let foreground = try XCTUnwrap(UIColor(named: "MusicAccentForeground"))
-        func luminance(of color: UIColor) -> (CGFloat, CGFloat, CGFloat, CGFloat) {
+        func components(of color: UIColor) -> (l: CGFloat, r: CGFloat, g: CGFloat, b: CGFloat, a: CGFloat) {
             var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
             XCTAssertTrue(color.getRed(&red, green: &green, blue: &blue, alpha: &alpha))
             func linear(_ value: CGFloat) -> CGFloat {
                 value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
             }
             let l = linear(red) * 0.2126 + linear(green) * 0.7152 + linear(blue) * 0.0722
-            let chroma = max(red, max(green, blue)) - min(red, min(green, blue))
-            return (l, alpha, chroma, red)
+            return (l, red, green, blue, alpha)
         }
         for style in [UIUserInterfaceStyle.light, .dark] {
             let traits = UITraitCollection(userInterfaceStyle: style)
-            let (fillL, fillAlpha, fillChroma, _) = luminance(of: fill.resolvedColor(with: traits))
-            let (fgL, fgAlpha, fgChroma, _) = luminance(of: foreground.resolvedColor(with: traits))
-            let contrast = (max(fillL, fgL) + 0.05) / (min(fillL, fgL) + 0.05)
-            XCTAssertGreaterThanOrEqual(contrast, 4.5, "Filled monochrome CTA foreground must remain readable")
-            XCTAssertLessThan(fillChroma, 0.05, "Monochrome accent fill must remain neutral black/white/gray")
-            XCTAssertLessThan(fgChroma, 0.05, "Monochrome accent foreground must remain neutral black/white/gray")
-            XCTAssertEqual(fillAlpha, 1)
-            XCTAssertEqual(fgAlpha, 1)
+            let acc = components(of: accent.resolvedColor(with: traits))
+            let fl = components(of: fill.resolvedColor(with: traits))
+            let fg = components(of: foreground.resolvedColor(with: traits))
+            let contrast = (max(fl.l, fg.l) + 0.05) / (min(fl.l, fg.l) + 0.05)
+            XCTAssertGreaterThanOrEqual(contrast, 4.5, "Filled System Blue CTA foreground must remain WCAG AA readable")
+            XCTAssertGreaterThan(acc.b, acc.r, "System Blue accent must be blue-dominant")
+            XCTAssertGreaterThan(acc.b, acc.g, "System Blue accent must be blue-dominant")
+            XCTAssertGreaterThan(fl.b, fl.r, "System Blue filled accent must be blue-dominant")
+            XCTAssertGreaterThan(fl.b, fl.g, "System Blue filled accent must be blue-dominant")
+            XCTAssertGreaterThan(fg.l, 0.9, "Filled System Blue CTA foreground must remain crisp white")
+            XCTAssertEqual(acc.a, 1)
+            XCTAssertEqual(fl.a, 1)
+            XCTAssertEqual(fg.a, 1)
         }
     }
 }

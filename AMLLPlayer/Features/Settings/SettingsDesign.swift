@@ -118,7 +118,7 @@ struct SettingsIconBadge: View {
         let usesDarkSurface = colorScheme == .dark || quickSettingsNavigation != nil
         ZStack {
             RoundedRectangle(cornerRadius: SettingsCorners.badge, style: .continuous)
-                .fill(color.opacity(usesDarkSurface ? 0.14 : 0.08))
+                .fill(color.opacity(usesDarkSurface ? 0.22 : 0.13))
             if busy {
                 ProgressView()
                     .controlSize(.small)
@@ -305,7 +305,7 @@ private struct SettingsToggleStyle: ToggleStyle {
                 configuration.label.frame(maxWidth: .infinity, alignment: .leading)
                 Toggle(isOn: configuration.$isOn) { EmptyView() }
                     .toggleStyle(.switch)
-                    .tint(MusicProductStyle.controlTrackAccent)
+                    .tint(MusicProductStyle.accent)
                     .labelsHidden()
                     .fixedSize()
                     .allowsHitTesting(false)
@@ -320,7 +320,7 @@ private struct SettingsToggleStyle: ToggleStyle {
         .accessibilityRepresentation {
             Toggle(isOn: configuration.$isOn) { configuration.label }
                 .toggleStyle(.switch)
-                .tint(MusicProductStyle.controlTrackAccent)
+                .tint(MusicProductStyle.accent)
         }
     }
 }

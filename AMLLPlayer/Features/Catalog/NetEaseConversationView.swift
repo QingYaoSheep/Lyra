@@ -718,10 +718,7 @@ struct IMessageBubbleShape: Shape {
 enum IMessageStyle {
     static func outgoingFill() -> LinearGradient {
         LinearGradient(
-            colors: [
-                Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.28, alpha: 1) : UIColor(white: 0.22, alpha: 1) }),
-                Color(uiColor: UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.20, alpha: 1) : UIColor(white: 0.13, alpha: 1) }),
-            ],
+            colors: [MusicProductStyle.accent, MusicProductStyle.filledAccent],
             startPoint: .top,
             endPoint: .bottom
         )
