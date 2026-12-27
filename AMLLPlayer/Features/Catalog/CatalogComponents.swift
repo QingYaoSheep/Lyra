@@ -102,6 +102,14 @@ final class CatalogImageCache {
     }
 
     private(set) var byteCount = 0
+
+    func diskByteCount() -> Int64 {
+        var total: Int64 = 0
+        for service in MusicServiceID.allCases {
+            total += Int64(session(for: service).configuration.urlCache?.currentDiskUsage ?? 0)
+        }
+        return total
+    }
     func clear() { cache.removeAll(); costs.removeAll(); order.removeAll(); byteCount = 0 }
     func image(_ url: URL, pixels: Int = 600) async -> UIImage? {
         guard url.isFileURL || url.scheme == "https" else { return nil }

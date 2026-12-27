@@ -223,6 +223,7 @@ enum MusicTrackIdentity {
 
 @MainActor
 final class MusicSourcePreferences {
+    static let experimentalCrossPlatformSyncKey = "lyra.room.experimentalCrossPlatformSync.v1"
     private let defaults: UserDefaults
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -235,5 +236,10 @@ final class MusicSourcePreferences {
 
     var hasSelection: Bool {
         defaults.object(forKey: "music.source.v1") != nil
+    }
+
+    var experimentalCrossPlatformSync: Bool {
+        get { defaults.bool(forKey: Self.experimentalCrossPlatformSyncKey) }
+        set { defaults.set(newValue, forKey: Self.experimentalCrossPlatformSyncKey) }
     }
 }

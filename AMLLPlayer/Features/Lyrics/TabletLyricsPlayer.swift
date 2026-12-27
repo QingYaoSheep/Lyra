@@ -321,7 +321,8 @@ struct TabletLyricsPlayer<Cover: View, Canvas: View>: View {
     }
 
     private var queueModeDisabled: Bool {
-        model.isPerformingAction || (model.selectedMusicService == .netease && !model.netEasePlayback.canEditPersonalQueue)
+        model.isPerformingAction || model.netEasePlayback.isListeningTogether
+            || (model.selectedMusicService == .netease && !model.netEasePlayback.canEditPersonalQueue)
     }
 
     @ViewBuilder private var bottomBar: some View {
@@ -367,7 +368,7 @@ struct TabletLyricsPlayer<Cover: View, Canvas: View>: View {
                     lyricsToggleButton
                 }
 
-                if model.selectedMusicService != .spotify {
+                if model.selectedMusicService != .spotify || model.netEasePlayback.isListeningTogether {
                     placeAtCenter(layout.queueButton.midX, layout.queueButton.midY, size: 44) {
                         Button { quickSettings.openQueue(reduceMotion: reduceMotion) } label: {
                             Label("quickSettings.queue", systemImage: "list.bullet")

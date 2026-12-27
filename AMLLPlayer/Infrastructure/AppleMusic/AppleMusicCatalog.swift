@@ -189,6 +189,25 @@ final class AppleMusicCatalog: MusicCatalogProviding {
         return suggestions.compactMap { $0["searchTerm"] as? String }.prefix(10).map(\.self)
     }
 
+    func songsByISRC(_ rawISRC: String) async throws -> [MusicCatalogItem] {
+        try session.requireCatalog()
+        let cleaned = rawISRC.trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "-", with: "")
+            .uppercased()
+        guard (10 ... 15).contains(cleaned.count),
+              cleaned.unicodeScalars.allSatisfy(CharacterSet.alphanumerics.contains),
+              region.count == 2, region.allSatisfy(\.isLetter) else { return [] }
+        let token = generation
+        let context = session.connectionID
+        let data = try await session.api.send(AppleMusicAPI.request("/v1/catalog/\(region)/songs", parameters: [
+            .init(name: "filter[isrc]", value: cleaned),
+        ]))
+        try check(token, context)
+        let root = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        let rows = root?["data"] as? [[String: Any]] ?? []
+        return rows.compactMap { AppleMusicCatalogDecoder.item($0, editableIDs: editableIDs) }
+    }
+
     private var region: String {
         session.currentState.storefront ?? ""
     }

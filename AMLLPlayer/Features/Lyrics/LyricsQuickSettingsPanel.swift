@@ -236,7 +236,9 @@ struct LyricsQuickSettingsPresenter: ViewModifier {
                 measuredContentHeight = 0
             }
         }
-        .onChange(of: model.selectedMusicService) { presentation.reset() }
+        .onChange(of: model.selectedMusicService) {
+            if !model.netEasePlayback.isListeningTogether { presentation.reset() }
+        }
         .onDisappear { presentation.reset() }
     }
 }
@@ -351,7 +353,7 @@ struct LyricsQuickSettingsPanel: View {
             else { AppleMusicQueueView(model: model) }
         case .listeningRoom:
             if model.netEaseSession.currentState.connected { NetEaseRoomView(model: model) }
-            else { NetEaseLoginView(model: model).lyricsQuickSettingsDestination("登录网易云音乐") }
+            else { QuickSettingsNetEaseLoginView(model: model) }
         case .lyricsSearch:
             LyricsSearchView(coordinator: model.lyrics)
         case .appleBackground:
@@ -1827,6 +1829,35 @@ private struct QuickSettingsLiquidGlass<S: InsettableShape>: ViewModifier {
                     .shadow(color: active ? .black.opacity(0.18) : .clear, radius: 8, y: 3)
             }
         }
+    }
+}
+
+private struct QuickSettingsNetEaseLoginView: View {
+    @Bindable var model: AppModel
+    @Environment(\.lyricsQuickSettingsNavigation) private var quickSettingsNavigation
+    @State private var showingCookieImport = false
+
+    var body: some View {
+        ZStack {
+            NetEaseLoginView(model: model, onOpenCookieImport: { showingCookieImport = true })
+                .lyricsQuickSettingsDestination("登录网易云音乐")
+                .opacity(showingCookieImport ? 0 : 1)
+                .allowsHitTesting(!showingCookieImport)
+                .accessibilityHidden(showingCookieImport)
+
+            if showingCookieImport {
+                let destination = NetEaseCookieImportView(session: model.netEaseSession)
+                    .lyricsQuickSettingsDestination("高级登录方式")
+                if let quickSettingsNavigation {
+                    destination
+                        .environment(\.lyricsQuickSettingsNavigation, quickSettingsNavigation.child { showingCookieImport = false })
+                        .transition(.opacity)
+                } else {
+                    destination.transition(.opacity)
+                }
+            }
+        }
+        .animation(MusicProductMotion.change, value: showingCookieImport)
     }
 }
 

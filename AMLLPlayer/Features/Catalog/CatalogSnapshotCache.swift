@@ -21,6 +21,31 @@ final class CatalogSnapshotCache {
         SHA256.hash(data: Data(value.utf8)).map { String(format: "%02x", $0) }.joined()
     }
 
+    nonisolated static func diskByteCount(root: URL = URL.cachesDirectory) -> Int64 {
+        let manager = FileManager.default
+        var total: Int64 = 0
+        for folder in ["LyraShelves.v1", "LyraPublic.v1"] {
+            let dir = root.appendingPathComponent(folder)
+            guard let enumerator = manager.enumerator(at: dir, includingPropertiesForKeys: [.fileSizeKey, .isRegularFileKey]) else {
+                continue
+            }
+            for case let file as URL in enumerator {
+                guard let info = try? file.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey]),
+                      info.isRegularFile == true, let size = info.fileSize else { continue }
+                total += Int64(size)
+            }
+        }
+        return total
+    }
+
+    static func purgeAllDiskSnapshots(root: URL = URL.cachesDirectory) {
+        io.async {
+            for folder in ["LyraShelves.v1", "LyraPublic.v1"] {
+                try? FileManager.default.removeItem(at: root.appendingPathComponent(folder))
+            }
+        }
+    }
+
     private static let io = DispatchQueue(label: "lyra.catalog.snapshots", qos: .utility)
     private let base: URL
     private let directory: URL

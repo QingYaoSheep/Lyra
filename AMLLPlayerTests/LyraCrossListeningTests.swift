@@ -129,4 +129,120 @@ final class LyraCrossListeningTests: XCTestCase {
         XCTAssertEqual(CatalogImageCache.owner(try XCTUnwrap(URL(string: "https://p1.music.126.net/a"))), .netease)
         XCTAssertNil(CatalogImageCache.owner(try XCTUnwrap(URL(string: "https://i.scdn.co.invalid/image/1"))))
     }
+
+    func testMultiArtistDiacriticFeatAndTitleWordVersionMatching() throws {
+        let appleCombined = song("a1", "不该", artist: "Jay Chou & aMEI", duration: 290_000)
+        let netEaseSplit = MusicCatalogItem(
+            spotifyID: "n1", kind: .track, name: "不該", subtitle: "周杰伦, 张惠妹", artworkURL: nil,
+            availability: .available,
+            track: .init(durationMS: 291_500, artists: [.init(id: "1", name: "周杰伦"), .init(id: "2", name: "张惠妹")],
+                         album: nil, isrc: nil)
+        )
+        XCTAssertEqual(try RoomRecording.match(appleCombined, among: [netEaseSplit]), netEaseSplit)
+
+        let beyonceAccent = song("b1", "Halo (feat. Guest)", artist: "Beyoncé", duration: 261_000)
+        let beyoncePlain = song("b2", "Halo", artist: "Beyonce", duration: 261_000)
+        XCTAssertEqual(try RoomRecording.match(beyonceAccent, among: [beyoncePlain]), beyoncePlain)
+
+        let titleContainsLive = song("c1", "Live Forever", artist: "Oasis", duration: 276_000, code: "GBBKS9400001")
+        let localizedISRC = song("c2", "永生", artist: "Oasis", duration: 276_000, code: "GBBKS9400001")
+        XCTAssertEqual(try RoomRecording.match(titleContainsLive, among: [localizedISRC]), localizedISRC)
+
+        let liveCN = song("d1", "梦醒 (现场)", artist: "周杰伦")
+        let liveEN = song("d2", "梦醒 (Live)", artist: "Jay Chou")
+        let studio = song("d3", "梦醒", artist: "Jay Chou")
+        XCTAssertEqual(try RoomRecording.match(liveCN, among: [studio, liveEN]), liveEN)
+        XCTAssertThrowsError(try RoomRecording.match(liveCN, among: [studio]))
+    }
+
+    func testBatchRemovalPreservesOrderAndPrioritizedAuditScansNewTracksFirst() {
+        let original = room
+        let plan = RoomRecording.batchRemoval(["3", "7"], room: original, fresh: original)
+        XCTAssertEqual(plan?.remaining, ["1", "2", "4", "5", "6", "8", "9"])
+        XCTAssertEqual(plan?.removed, ["3", "7"])
+        XCTAssertNil(RoomRecording.batchRemoval(["1", "3"], room: original, fresh: original))
+
+        var audit = RoomQueueAudit()
+        audit.prioritize(["9", "8"])
+        XCTAssertEqual(audit.batch(original, limit: 3), ["9", "8", "2"])
+
+        let notice = NetEasePlayback.removalNoticeMessage(
+            titles: ["Song A", "Song B", "Song C", "Song D"],
+            reasons: ["Apple Music 无法播放这首歌的完整版。"]
+        )
+        XCTAssertTrue(notice.contains("4 首"))
+        XCTAssertLessThanOrEqual(notice.utf16.count, 480)
+    }
+
+    func testNetEaseTopLevelPrivilegesAndSpotifyMarketFromToken() throws {
+        let response: [String: Any] = [
+            "songs": [
+                ["id": 101, "name": "Copyright Removed", "dt": 180_000, "ar": [["id": 1, "name": "A"]]],
+                ["id": 102, "name": "VIP Only", "dt": 180_000, "ar": [["id": 1, "name": "A"]]],
+                ["id": 103, "name": "Playable", "dt": 180_000, "ar": [["id": 1, "name": "A"]]],
+            ],
+            "privileges": [
+                ["id": 101, "st": -200, "pl": 0, "fee": 0],
+                ["id": 102, "st": 0, "pl": 0, "fee": 1],
+                ["id": 103, "st": 0, "pl": 320_000, "fee": 8],
+            ],
+        ]
+        let decoded = NetEaseDecoder.songs(from: response, authenticated: true)
+        XCTAssertEqual(decoded["101"]?.availability, .restricted)
+        XCTAssertEqual(decoded["101"]?.explicitPlayability, false)
+        XCTAssertEqual(decoded["102"]?.explicitPlayability, false)
+        XCTAssertEqual(decoded["103"]?.explicitPlayability, true)
+
+        let trackQueryURL = try SpotifyCatalogHTTPClient.validatedURL(endpoint: MusicCatalogQuery.search("fall", .track).endpoint)
+        let trackItems = try XCTUnwrap(URLComponents(url: trackQueryURL, resolvingAgainstBaseURL: false)?.queryItems)
+        XCTAssertEqual(trackItems.first { $0.name == "market" }?.value, "from_token")
+    }
+
+    func testNetEaseSessionPersistsCachedProfileBoundToCookieFingerprint() async throws {
+        let suite = "LyraNetEaseCache." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let store = CrossListeningMemoryStore()
+        let api = CrossListeningNetEaseAPI()
+        let first = NetEaseSession(api: api, store: store, defaults: defaults)
+        try await first.importCookie("MUSIC_U=token-a")
+        XCTAssertEqual(first.reliableCacheIdentity, "42")
+
+        let relaunched = NetEaseSession(api: api, store: store, defaults: defaults)
+        XCTAssertFalse(relaunched.currentState.connected)
+        XCTAssertEqual(relaunched.cachedProfile?.id, "42")
+        XCTAssertEqual(relaunched.reliableCacheIdentity, "42")
+
+        try store.save(Data("MUSIC_U=token-different".utf8))
+        let mismatched = NetEaseSession(api: api, store: store, defaults: defaults)
+        XCTAssertNil(mismatched.cachedProfile)
+        XCTAssertNil(mismatched.reliableCacheIdentity)
+
+        relaunched.disconnect()
+        XCTAssertNil(relaunched.cachedProfile)
+        XCTAssertNil(relaunched.reliableCacheIdentity)
+    }
+}
+
+private final class CrossListeningMemoryStore: SpotifySessionDataStoring, @unchecked Sendable {
+    private let lock = NSLock()
+    private var data: Data?
+    func load() throws -> Data? { lock.withLock { data } }
+    func save(_ value: Data) throws { lock.withLock { data = value } }
+    func remove() throws { lock.withLock { data = nil } }
+}
+
+@MainActor
+private final class CrossListeningNetEaseAPI: NetEaseRequesting {
+    func send(_ path: String, _: [String: Any], cookie _: String?) async throws -> NetEaseResponse {
+        if path == "/w/nuser/account/get" {
+            return .init(object: ["code": 200, "profile": ["userId": 42, "nickname": "Tester"]], cookie: nil)
+        }
+        return .init(object: ["code": 200], cookie: nil)
+    }
+    func sendRoom(_ path: String, _ parameters: [String: Any], cookie: String?) async throws -> NetEaseResponse {
+        try await send(path, parameters, cookie: cookie)
+    }
+    func roomCheckToken() async throws -> String { "token" }
 }

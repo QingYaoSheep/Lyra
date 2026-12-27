@@ -215,9 +215,16 @@ final class NetEaseRoomActivity {
     }
 
     func confirmedRemoval(_ snapshot: NetEaseListeningRoom, title: String, reason: String) {
-        guard let room, snapshot.id == room.roomID, snapshot.kind == room.kind, snapshot.hasQueue else { return }
+        confirmedBatchRemoval(snapshot, titles: [title], reasons: [reason])
+    }
+
+    func confirmedBatchRemoval(_ snapshot: NetEaseListeningRoom, titles: [String], reasons: [String]) {
+        guard let room, snapshot.id == room.roomID, snapshot.kind == room.kind, snapshot.hasQueue, !titles.isEmpty else { return }
         previousQueue = snapshot.tracks
-        status("已移除《\(title)》。\(reason)", symbol: "minus.circle")
+        let joinedTitles = titles.prefix(3).map { "《\($0)》" }.joined(separator: "、")
+            + (titles.count > 3 ? "等 \(titles.count) 首" : "")
+        let reasonText = reasons.first ?? ""
+        status("已移除 \(titles.count) 首不可播歌曲：\(joinedTitles)。\(reasonText)", symbol: "minus.circle")
     }
 
     func addedLocally(_ item: MusicCatalogItem, now: TimeInterval, alreadyQueued: Bool, announce: Bool = true) {

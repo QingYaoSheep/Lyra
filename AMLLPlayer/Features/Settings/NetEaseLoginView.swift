@@ -3,6 +3,7 @@ import SwiftUI
 
 struct NetEaseLoginView: View {
     @Bindable var model: AppModel
+    var onOpenCookieImport: (() -> Void)? = nil
     @State private var qr: QRPresentation?
     @State private var requestedQR = false
     @State private var isStartingQR = false
@@ -69,16 +70,29 @@ struct NetEaseLoginView: View {
 
                     SettingsDivider()
 
-                    NavigationLink { NetEaseCookieImportView(session: session) } label: {
-                        SettingsRowLabel(
-                            title: "高级登录方式",
-                            icon: "key",
-                            iconColor: MusicProductStyle.accent,
-                            navigates: true
-                        )
+                    if let onOpenCookieImport {
+                        Button(action: onOpenCookieImport) {
+                            SettingsRowLabel(
+                                title: "高级登录方式",
+                                icon: "key",
+                                iconColor: MusicProductStyle.accent,
+                                navigates: true
+                            )
+                        }
+                        .buttonStyle(SettingsRowButtonStyle())
+                        .disabled(isStartingQR || isCheckingAccount)
+                    } else {
+                        NavigationLink { NetEaseCookieImportView(session: session) } label: {
+                            SettingsRowLabel(
+                                title: "高级登录方式",
+                                icon: "key",
+                                iconColor: MusicProductStyle.accent,
+                                navigates: true
+                            )
+                        }
+                        .buttonStyle(SettingsRowButtonStyle())
+                        .disabled(isStartingQR || isCheckingAccount)
                     }
-                    .buttonStyle(SettingsRowButtonStyle())
-                    .disabled(isStartingQR || isCheckingAccount)
 
                     if connected {
                         SettingsDivider()

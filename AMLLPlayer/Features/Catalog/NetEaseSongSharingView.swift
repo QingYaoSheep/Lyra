@@ -8,7 +8,9 @@ struct NetEaseSongPicker: View {
     @State private var text = ""
 
     private var term: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
-    private var current: MusicCatalogItem? { model.netEasePlayback.currentEntry?.item }
+    private var current: MusicCatalogItem? {
+        model.netEasePlayback.bridge.external ? model.netEasePlayback.externalRoomTrack : model.netEasePlayback.currentEntry?.item
+    }
 
     var body: some View {
         NavigationStack {

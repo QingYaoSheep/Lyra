@@ -149,6 +149,31 @@ final class SpotifyCatalogStoreTests: XCTestCase {
         _ = await barrier.read(.profile, as: MusicProfile.self)
     }
 
+    func testSpotifyCredentialLinkPreservesInFlightHomeLoadsWithoutReset() async throws {
+        let suite = "LyraPreserveLoads." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: root)
+        }
+        let provider = CatalogTestProvider()
+        let store = MusicCatalogStore(provider: provider, defaults: defaults, snapshotRoot: root)
+        store.bindSpotifyCredential("fresh-credential")
+        store.activate()
+        let initialIdentity = store.identity
+        provider.suspend = true
+        let page = store.page(.collection(.recent))
+        let pendingLoad = Task { await page.load(query: .collection(.recent), provider: provider) }
+        await waitForRequest(provider)
+        await store.loadProfile()
+        XCTAssertEqual(store.identity, initialIdentity)
+        XCTAssertTrue(store.hasAccountCache)
+        provider.resume(.init(items: [row("track-1")], next: nil, total: 1))
+        await pendingLoad.value
+        XCTAssertEqual(page.rows.map(\.id), ["track-1"])
+    }
+
     private func waitForRequest(_ provider: CatalogTestProvider) async {
         for _ in 0..<1_000 {
             if provider.pending != nil { return }

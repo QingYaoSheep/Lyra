@@ -178,6 +178,7 @@ final class MusicCatalogStore {
     }
 
     @ObservationIgnored private var disk: CatalogSnapshotCache?
+    var hasAccountCache: Bool { disk != nil }
     private(set) var accountEpoch = UUID()
     @ObservationIgnored private var managed = false
     @ObservationIgnored private var restoredProfile = false
@@ -200,13 +201,14 @@ final class MusicCatalogStore {
         bindCache(link[1])
     }
 
-    func bindCache(_ identity: String?, purge: Bool = false) {
+    func bindCache(_ identity: String?, purge: Bool = false, preserveActiveLoads: Bool = false) {
         let service = provider.service
         let cache = identity.map { CatalogSnapshotCache(service: service, identity: $0, root: snapshotRoot) }
         if managed, !purge, cache?.historyKey == disk?.historyKey { return }
         let lastKey = "music.cache.owner." + service.rawValue
         let previous = historyDefaults.string(forKey: lastKey)
         let changedOwner = previous != nil && cache != nil && previous != cache?.historyKey
+        let canPreserve = preserveActiveLoads && !purge && !changedOwner && cache != nil && disk == nil
         accountEpoch = UUID()
         managed = true
         if purge, service == .spotify {
@@ -226,6 +228,16 @@ final class MusicCatalogStore {
         home.disk = cache
         if let cache { historyDefaults.set(cache.historyKey, forKey: lastKey) }
         searchHistory = cache == nil ? [] : historyDefaults.stringArray(forKey: historyKey) ?? []
+        if canPreserve {
+            for (query, state) in pages {
+                switch query {
+                case .search, .librarySearch: break
+                default: state.disk = cache
+                }
+            }
+            for state in details.values { state.disk = cache }
+            return
+        }
         if profileTask != nil || profile != nil || !pages.isEmpty || !home.sections.isEmpty || !details.isEmpty {
             let wasActive = active
             reset()
@@ -363,7 +375,7 @@ final class MusicCatalogStore {
                 if let credential = spotifyCredential, provider.service == .spotify {
                     let account = CatalogSnapshotCache.fingerprint(value.accountID)
                     historyDefaults.set([credential, account], forKey: spotifyLinkKey)
-                    bindCache(account)
+                    bindCache(account, preserveActiveLoads: disk == nil)
                 } else if provider.service != .appleMusic, let old = profile, old.accountID != value.accountID {
                     if managed { bindCache(nil, purge: true) } else { reset() }
                     activate()

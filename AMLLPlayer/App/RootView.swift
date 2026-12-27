@@ -14,7 +14,7 @@ struct RootView: View {
     var body: some View {
         Group {
             MusicBrowserView(model: model, playerNamespace: playerNamespace, openPlayer: { showingPlayer = true })
-                .id(model.catalog.identity)
+                .id(model.browserResetID)
                 .accessibilityHidden(showingPlayer)
         }
         .background { NetEaseRoomOverlayAnchor(overlay: roomOverlay, model: model) }
@@ -45,7 +45,7 @@ struct RootView: View {
                 }
                 .modifier(PlayerZoomTransition(namespace: playerNamespace, enabled: !reduceMotion))
         }
-        .onChange(of: model.catalog.identity) { showingPlayer = false }
+        .onChange(of: model.browserResetID) { showingPlayer = false }
         .task {
             #if DEBUG
             if ProcessInfo.processInfo.arguments.contains("--welcome-ui-testing") { showingWelcome = true }

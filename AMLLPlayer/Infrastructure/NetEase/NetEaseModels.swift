@@ -45,6 +45,35 @@ enum NetEaseDecoder {
                      albumName: kind == .track ? (album["name"] as? String) : nil,
                      albumTrackCount: kind == .album ? (value["size"] as? Int) : nil)
     }
+    static func songs(from response: [String: Any], authenticated: Bool) -> [String: MusicCatalogItem] {
+        var privilegesByID: [String: [String: Any]] = [:]
+        for entry in response["privileges"] as? [[String: Any]] ?? [] {
+            let identifier = id(entry["id"])
+            if !identifier.isEmpty { privilegesByID[identifier] = entry }
+        }
+        var byID: [String: MusicCatalogItem] = [:]
+        for raw in response["songs"] as? [[String: Any]] ?? [] {
+            var song = raw
+            let identifier = id(song["id"])
+            let privilege = (song["privilege"] as? [String: Any]) ?? privilegesByID[identifier]
+            if let privilege, song["privilege"] == nil { song["privilege"] = privilege }
+            guard var item = item(song, kind: .track) else { continue }
+            if let privilege {
+                let st = (privilege["st"] as? Int) ?? 0
+                let pl = privilege["pl"] as? Int
+                let fee = (privilege["fee"] as? Int) ?? 0
+                if st < 0 {
+                    item.explicitPlayability = false
+                } else if authenticated, let pl {
+                    if pl > 0 { item.explicitPlayability = true }
+                    else if fee != 0 { item.explicitPlayability = false }
+                }
+            }
+            byID[item.spotifyID] = item
+        }
+        return byID
+    }
+
     static func missingTrack(_ id: String) -> MusicCatalogItem {
         .init(spotifyID: id, kind: .track, name: String(localized: "不可用歌曲"), subtitle: "", artworkURL: nil,
               availability: .restricted, service: .netease, catalogID: id)

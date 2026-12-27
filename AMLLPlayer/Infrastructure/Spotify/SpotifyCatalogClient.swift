@@ -142,7 +142,8 @@ final class SpotifyCatalogClient: SpotifyCatalogProviding {
 
     func detail(kind: SpotifyCatalogKind, id: String) async throws -> SpotifyCatalogDetail {
         guard SpotifyCatalogDecoder.validID(id) else { throw SpotifyCatalogError.unavailable }
-        let (data, _) = try await request("\(kind.rawValue)s/\(id)")
+        let suffix = kind == .track ? "?market=from_token" : ""
+        let (data, _) = try await request("\(kind.rawValue)s/\(id)\(suffix)")
         return try SpotifyCatalogDecoder.detail(data, kind: kind)
     }
 

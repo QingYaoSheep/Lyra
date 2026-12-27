@@ -202,11 +202,15 @@ enum MusicCatalogQuery: Codable, Hashable, Sendable {
     private static func searchEndpoint(_ term: String, kind: MusicCatalogKind) -> String {
         var components = URLComponents()
         components.path = "search"
-        components.queryItems = [
+        var queryItems = [
             URLQueryItem(name: "q", value: term),
             URLQueryItem(name: "type", value: kind.rawValue),
             URLQueryItem(name: "limit", value: "10"),
         ]
+        if kind == .track {
+            queryItems.append(URLQueryItem(name: "market", value: "from_token"))
+        }
+        components.queryItems = queryItems
         return components.string ?? "search"
     }
 }

@@ -163,7 +163,7 @@ struct MusicLibraryView: View {
 
     var body: some View {
         Group {
-            if !model.currentServiceConnected || !model.canBrowseCurrentService {
+            if !(model.currentServiceConnected || model.hasCachedAccountBrowse) || !model.canBrowseCurrentService {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 20) {
                         libraryHeader

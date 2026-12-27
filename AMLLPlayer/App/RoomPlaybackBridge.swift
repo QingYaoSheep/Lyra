@@ -13,6 +13,10 @@ final class RoomPlaybackBridge {
         let roomOwner: UUID
     }
 
+    private enum SystemCatalogEntitlement: Sendable {
+        case verified, denied, uncertain
+    }
+
     private struct Backup {
         let current: MusicCatalogItem?
         let position: Double
@@ -22,6 +26,8 @@ final class RoomPlaybackBridge {
 
     private var backups: [MusicServiceID: Backup] = [:]
     private var pairs: [String: Pair] = [:]
+    private var spotifyPremiumCache: (owner: UUID, premium: Bool?, expires: TimeInterval)?
+    private var systemCatalogCache: (region: String, contextID: UUID, result: SystemCatalogEntitlement, expires: TimeInterval)?
     private var epoch = UUID()
     private var loaded: String?
     private var owned = Set<MusicServiceID>()
@@ -33,6 +39,7 @@ final class RoomPlaybackBridge {
 
     func approved(_ source: MusicServiceID) -> Bool {
         guard source != .netease, let model else { return source == .netease }
+        if model.experimentalCrossPlatformSyncEnabled { return true }
         let channel = source == .spotify ? "spotify" : model.appleMusicMode.rawValue
         let approved = Bundle.main.object(forInfoDictionaryKey: "LyraRoomPlaybackApprovals") as? [String]
         return approved?.contains(channel) == true
@@ -62,6 +69,8 @@ final class RoomPlaybackBridge {
         epoch = UUID()
         loaded = nil
         pairs.removeAll()
+        spotifyPremiumCache = nil
+        systemCatalogCache = nil
         restoring?.cancel()
         restoring = nil
     }
@@ -160,48 +169,107 @@ final class RoomPlaybackBridge {
         guard local.service == source, net.service == .netease,
               NetEaseRoomInvite.numericID(net.spotifyID) != nil else { throw RoomPlaybackIssue.unknown }
         if source == .spotify {
-            let profile = try await catalog.profile()
-            guard profile.premium == true else { throw RoomPlaybackIssue.unknown }
+            let owner = identity(.spotify, model: model)
+            let premium: Bool?
+            if let cached = spotifyPremiumCache, cached.owner == owner, cached.expires > now {
+                premium = cached.premium
+            } else {
+                let fetched = try await catalog.profile().premium
+                spotifyPremiumCache = (owner, fetched, now + 60)
+                premium = fetched
+            }
+            if premium == false { throw RoomPlaybackIssue.denied(.spotify) }
+            guard premium == true else { throw RoomPlaybackIssue.unknown }
             guard local.explicitPlayability != nil else { throw RoomPlaybackIssue.unknown }
-            guard local.explicitPlayability == true, local.canPlay else { throw RoomPlaybackIssue.denied(source) }
+            guard local.explicitPlayability == true, local.canPlay else { throw RoomPlaybackIssue.denied(.spotify) }
         } else {
             let state = model.appleMusicState
-            guard state.capabilities.canPlayCatalog, local.scope == .catalog,
+            if !state.capabilities.canPlayCatalog {
+                if state.authorization == .authorized, !state.catalogChecking {
+                    throw RoomPlaybackIssue.denied(.appleMusic)
+                }
+                throw RoomPlaybackIssue.unknown
+            }
+            guard local.scope == .catalog,
                   AppleMusicLocalLibraryStore.validStoreID(local.spotifyID) != nil else { throw RoomPlaybackIssue.unknown }
             if state.mode == .webAlternative {
-                guard state.authorization == .authorized, let region = state.storefront,
-                      await Self.systemCatalog(region: region) else { throw RoomPlaybackIssue.unknown }
+                guard state.authorization == .authorized, let region = state.storefront else {
+                    throw RoomPlaybackIssue.unknown
+                }
+                let entitlement: SystemCatalogEntitlement
+                if let cached = systemCatalogCache, cached.region == region,
+                   cached.contextID == state.contextID, cached.expires > now {
+                    entitlement = cached.result
+                } else {
+                    let checked = await Self.systemCatalog(region: region)
+                    systemCatalogCache = (region, state.contextID, checked, now + 60)
+                    entitlement = checked
+                }
+                switch entitlement {
+                case .verified: break
+                case .denied: throw RoomPlaybackIssue.denied(.appleMusic)
+                case .uncertain: throw RoomPlaybackIssue.unknown
+                }
             }
-            guard local.canPlay else { throw RoomPlaybackIssue.unknown }
+            guard local.canPlay else { throw RoomPlaybackIssue.denied(.appleMusic) }
         }
         try Task.checkCancellation()
         do { _ = try await model.netEaseCatalog.audio(net.spotifyID, quality: .standard) }
         catch NetEaseError.trialOnly { throw RoomPlaybackIssue.denied(.netease) }
         catch NetEaseError.restricted {
             // A missing URL alone also occurs on transient upstream failures.
-            guard net.availability == .restricted else { throw RoomPlaybackIssue.unknown }
+            guard net.availability == .restricted || net.explicitPlayability == false else {
+                throw RoomPlaybackIssue.unknown
+            }
             throw RoomPlaybackIssue.denied(.netease)
         }
         return Pair(room: net, local: local, expires: now + 45, owner: identity(source, model: model),
                     roomOwner: model.netEaseSession.currentState.contextID)
     }
 
-    private static func systemCatalog(region: String) async -> Bool {
+    private nonisolated static func systemCatalog(region: String) async -> SystemCatalogEntitlement {
         let controller = SKCloudServiceController()
-        let entitled: Bool = await withCheckedContinuation { continuation in
+        let capabilityOutcome: SystemCatalogEntitlement = await withCheckedContinuation { continuation in
             controller.requestCapabilities { capabilities, error in
-                continuation.resume(returning: error == nil && capabilities.contains(.musicCatalogPlayback))
+                if error != nil {
+                    continuation.resume(returning: .uncertain)
+                } else if capabilities.contains(.musicCatalogPlayback) {
+                    continuation.resume(returning: .verified)
+                } else {
+                    continuation.resume(returning: .denied)
+                }
             }
         }
-        guard entitled else { return false }
+        guard capabilityOutcome == .verified else { return capabilityOutcome }
         return await withCheckedContinuation { continuation in
             controller.requestStorefrontCountryCode { code, error in
-                continuation.resume(returning: error == nil && code?.lowercased() == region.lowercased())
+                if error != nil || code == nil {
+                    continuation.resume(returning: .uncertain)
+                } else if code?.lowercased() == region.lowercased() {
+                    continuation.resume(returning: .verified)
+                } else {
+                    continuation.resume(returning: .uncertain)
+                }
             }
         }
     }
 
     private func lookup(_ input: MusicCatalogItem, catalog: any MusicCatalogProviding) async throws -> MusicCatalogItem {
+        if let rawISRC = input.track?.isrc?.trimmingCharacters(in: .whitespacesAndNewlines), !rawISRC.isEmpty {
+            if catalog.service == .spotify {
+                if let page = try? await catalog.page(.search("isrc:\(rawISRC)", .track), next: nil),
+                   !page.items.isEmpty,
+                   let matched = try? RoomRecording.match(input, among: page.items.map(\.item)) {
+                    return matched
+                }
+            } else if let apple = catalog as? AppleMusicCatalog {
+                if let items = try? await apple.songsByISRC(rawISRC),
+                   !items.isEmpty,
+                   let matched = try? RoomRecording.match(input, among: items) {
+                    return matched
+                }
+            }
+        }
         let artist = input.track?.artists.first?.name ?? input.subtitle
         let page = try await catalog.page(.search(input.name + " " + artist, .track), next: nil)
         return try RoomRecording.match(input, among: page.items.map(\.item))
@@ -250,6 +318,19 @@ final class RoomPlaybackBridge {
         throw RoomPlaybackIssue.device
     }
 
+    func stopConfirmed(timeoutMS: Int = 600) async -> Bool {
+        guard external, let model else { return true }
+        let player = model.currentPlayback
+        try? await player.pause()
+        let deadline = now + Double(timeoutMS) / 1000
+        while now < deadline {
+            try? await player.refresh()
+            if model.playbackSnapshot?.isPlaying == false { return true }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        return model.playbackSnapshot?.isPlaying != true
+    }
+
     func sync(_ clock: NetEaseRoomClock?, paused: Bool) async throws {
         guard let model, external else { return }
         try await capture()
@@ -267,8 +348,12 @@ final class RoomPlaybackBridge {
         try verify(token, model: model, source: source, identity: owner)
         let item = pair.local
         func sameSong() -> Bool {
-            let current = model.playbackSnapshot?.item
-            return current?.service == source && (current?.catalogID ?? current?.id) == item.spotifyID
+            guard let current = model.playbackSnapshot?.item, current.service == source else { return false }
+            if (current.catalogID ?? current.id) == item.spotifyID { return true }
+            if source == .appleMusic, let currentItem = current.roomItem {
+                return (try? RoomRecording.match(item, among: [currentItem])) != nil
+            }
+            return false
         }
         if !shouldPlay && !sameSong() { loaded = nil; return }
         if paused { return }
@@ -324,17 +409,31 @@ final class RoomPlaybackBridge {
                 }
                 if shouldRestore {
                     try await start(current, model: model)
+                    for _ in 0..<10 {
+                        try Task.checkCancellation()
+                        guard source == model.selectedMusicService,
+                              backup.identity == identity(source, model: model) else { return }
+                        try? await player.refresh()
+                        if model.playbackSnapshot?.item?.id == current.spotifyID { break }
+                        try await Task.sleep(for: .milliseconds(150))
+                    }
                     try await player.pause()
                 }
                 try Task.checkCancellation()
                 try await player.seek(to: backup.position)
-                if shouldRestore, let catalog = model.spotifyCatalog.provider as? SpotifyCatalogClient {
-                    let existing = try await catalog.roomQueueSnapshot()
-                    let expected = backup.pending.map(\.spotifyID)
-                    guard expected.starts(with: existing.map(\.spotifyID)) else { throw RoomPlaybackIssue.changed }
-                    for item in backup.pending.dropFirst(existing.count) {
+                if shouldRestore, let catalog = model.spotifyCatalog.provider as? SpotifyCatalogClient,
+                   !backup.pending.isEmpty {
+                    let existing = (try? await catalog.roomQueueSnapshot()) ?? []
+                    let existingIDs = existing.map(\.spotifyID)
+                    var matchedPrefix = 0
+                    while matchedPrefix < min(existingIDs.count, backup.pending.count),
+                          existingIDs[matchedPrefix] == backup.pending[matchedPrefix].spotifyID {
+                        matchedPrefix += 1
+                    }
+                    for item in backup.pending.dropFirst(matchedPrefix).prefix(30) {
                         try Task.checkCancellation()
-                        guard source == model.selectedMusicService, backup.identity == identity(source, model: model) else { return }
+                        guard source == model.selectedMusicService,
+                              backup.identity == identity(source, model: model) else { return }
                         try await player.enqueue(item, next: false)
                     }
                 }

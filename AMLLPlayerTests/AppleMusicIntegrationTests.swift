@@ -88,6 +88,19 @@ final class AppleMusicIntegrationTests: XCTestCase {
             XCTAssertEqual(preferences.selected, .spotify)
             XCTAssertTrue(spotify.commands.isEmpty)
             XCTAssertTrue(apple.commands.isEmpty)
+
+            XCTAssertFalse(model.experimentalCrossPlatformSyncEnabled)
+            model.experimentalCrossPlatformSyncEnabled = true
+            XCTAssertTrue(preferences.experimentalCrossPlatformSync)
+            XCTAssertTrue(bridge.approved(.spotify))
+            XCTAssertTrue(bridge.approved(.appleMusic))
+            XCTAssertNoThrow(try bridge.authorize(.spotify))
+            XCTAssertNoThrow(try bridge.authorize(.appleMusic))
+            model.experimentalCrossPlatformSyncEnabled = false
+            XCTAssertFalse(preferences.experimentalCrossPlatformSync)
+            if mode == .musicKit {
+                XCTAssertFalse(model.appleStore.hasAccountCache)
+            }
         }
     }
 

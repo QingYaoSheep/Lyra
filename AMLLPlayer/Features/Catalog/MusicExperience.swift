@@ -49,10 +49,17 @@ extension AppModel {
         case .netease: netEaseState.connected
         }
     }
+    var hasCachedAccountBrowse: Bool {
+        switch selectedMusicService {
+        case .spotify: sessionState.isAuthenticated
+        case .appleMusic: appleMusicState.connected || appleStore.hasAccountCache
+        case .netease: netEaseState.connected || netEaseSession.cachedProfile != nil
+        }
+    }
     var canBrowseCurrentService: Bool {
         switch selectedMusicService {
         case .spotify: sessionState.isAuthenticated
-        case .appleMusic: appleMusicState.connected && appleMusicState.capabilities.canBrowse
+        case .appleMusic: (appleMusicState.connected && appleMusicState.capabilities.canBrowse) || appleStore.hasAccountCache
         case .netease: true
         }
     }

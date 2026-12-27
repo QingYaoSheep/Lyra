@@ -25,7 +25,7 @@ final class AppModel {
     @ObservationIgnored let appleLibrary: any MusicLibraryMutating
     @ObservationIgnored private let musicPreferences: MusicSourcePreferences
     @ObservationIgnored private(set) var spotifyCatalog: SpotifyCatalogStore
-    @ObservationIgnored private var appleStore: SpotifyCatalogStore
+    @ObservationIgnored private(set) var appleStore: SpotifyCatalogStore
     @ObservationIgnored private var appleSessionTask: Task<Void, Never>?
     @ObservationIgnored private var applePlaybackTask: Task<Void, Never>?
     @ObservationIgnored private var sourceGeneration = UUID()
@@ -74,6 +74,18 @@ final class AppModel {
 
     private(set) var environment: AppEnvironment
     private(set) var catalog: SpotifyCatalogStore
+    private(set) var browserResetID = UUID()
+    var experimentalCrossPlatformSyncEnabled: Bool {
+        didSet {
+            guard experimentalCrossPlatformSyncEnabled != oldValue else { return }
+            musicPreferences.experimentalCrossPlatformSync = experimentalCrossPlatformSyncEnabled
+            if experimentalCrossPlatformSyncEnabled {
+                netEasePlayback.resumeStoredRoomIfNeeded()
+            } else {
+                netEasePlayback.handleExternalPermissionChanged()
+            }
+        }
+    }
     let lyrics: LyricsCoordinator
     let renderPreferences: LyricsRenderPreferences
     let desktopLyrics = DesktopLyricsController()
@@ -236,6 +248,7 @@ final class AppModel {
         self.appleLibrary = appleLibrary ?? AppleMusicLibrary(session: nativeSession, playback: nativePlayback, catalog: nativeCatalog)
         self.musicPreferences = musicPreferences
         selectedMusicService = selectedService
+        experimentalCrossPlatformSyncEnabled = musicPreferences.experimentalCrossPlatformSync
         appleMusicState = resolvedSession.currentState
         self.environment = environment
         self.lyrics = resolvedLyrics
@@ -256,11 +269,11 @@ final class AppModel {
         self.netEasePlayback.bridge.model = self
         bindSpotifyCache()
         bindAppleCache()
-        netEaseStore.bindCache(netEaseState.connected ? nSession.profile?.id : nil)
+        netEaseStore.bindCache(nSession.reliableCacheIdentity)
         if sessionState.isAuthenticated {
             spotifyCatalog.activate()
         }
-        if appleMusicState.connected {
+        if appleMusicState.connected || appleStore.hasAccountCache {
             appleStore.activate()
         }
         sleepTimer.onTriggerPause = { [weak self] in
@@ -300,11 +313,14 @@ final class AppModel {
 
     private func bindSpotifyCache() {
         spotifyCacheExpiry?.cancel()
-        let credential = (environment.spotifySession as? SpotifySessionController)?.cacheIdentity
+        let controller = environment.spotifySession as? SpotifySessionController
+        let credential = controller?.cacheIdentity
         spotifyCatalog.bindSpotifyCredential(credential)
         guard credential != nil, case let .authenticated(expiry) = environment.spotifySession.currentState else { return }
+        let remaining = expiry.timeIntervalSinceNow
+        guard remaining > 0 else { return }
         spotifyCacheExpiry = Task { [weak self] in
-            do { try await Task.sleep(for: .seconds(max(0, expiry.timeIntervalSinceNow))) } catch { return }
+            do { try await Task.sleep(for: .seconds(remaining)) } catch { return }
             guard let self, !Task.isCancelled else { return }
             if (environment.spotifySession as? SpotifySessionController)?.cacheIdentity == nil {
                 spotifyCatalog.bindSpotifyCredential(nil)
@@ -313,13 +329,17 @@ final class AppModel {
     }
 
     private func bindAppleCache() {
-        let state = appleMusicState
-        var identity: String?
-        if state.connected, state.webAccountAuthenticated, let token = try? lyrics.apple?.credentials.optionalMediaToken() {
-            identity = CatalogSnapshotCache.fingerprint(token) + (state.storefront ?? "")
-        } else if state.connected, state.mode == .musicKit {
-            // No persistent account identifier is exposed by this provider.
-            identity = state.contextID.uuidString
+        let identity: String?
+        if let nativeAppleSession {
+            identity = nativeAppleSession.reliableWebCacheIdentity
+        } else {
+            let state = appleMusicState
+            if state.connected, state.mode == .webAlternative, state.webAccountAuthenticated,
+               let token = try? lyrics.apple?.credentials.optionalMediaToken(), !token.isEmpty {
+                identity = CatalogSnapshotCache.fingerprint(token) + ":" + (state.storefront ?? "")
+            } else {
+                identity = nil
+            }
         }
         appleStore.bindCache(identity)
     }
@@ -560,6 +580,7 @@ final class AppModel {
         environment.spotifySession.logout()
         sessionState = .signedOut
         if selectedMusicService == .spotify {
+            browserResetID = UUID()
             clearPlayback()
         }
     }
@@ -595,6 +616,7 @@ final class AppModel {
         bindSpotifyCache()
         if selectedMusicService == .spotify {
             catalog = spotifyCatalog
+            browserResetID = UUID()
         }
         sessionState = environment.spotifySession.currentState
         if selectedMusicService == .spotify {
@@ -831,6 +853,9 @@ final class AppModel {
         clearPlayback()
         selectedMusicService = service
         musicPreferences.selected = service
+        if !netEasePlayback.isListeningTogether {
+            browserResetID = UUID()
+        }
         refreshBackgroundLyricsRuntime()
         switch service {
         case .spotify: catalog = spotifyCatalog
@@ -925,6 +950,7 @@ final class AppModel {
         appleMusicState = appleSession.currentState
         appleStore.reset()
         if selectedMusicService == .appleMusic {
+            browserResetID = UUID()
             clearPlayback()
         }
     }
@@ -974,7 +1000,10 @@ final class AppModel {
         netEaseSession.disconnect()
         netEaseState = netEaseSession.currentState
         netEaseStore.reset(); netEaseStore.activate()
-        if selectedMusicService == .netease { clearPlayback() }
+        if selectedMusicService == .netease {
+            browserResetID = UUID()
+            clearPlayback()
+        }
     }
 
     func mutateNetEase(_ action: @MainActor (NetEaseLibrary) async throws -> Void) async throws {
@@ -996,7 +1025,7 @@ final class AppModel {
             for await state in netEaseSession.connectionStates {
                 guard !Task.isCancelled else { return }
                 let changed = state.contextID != netEaseState.contextID || state.connected != netEaseState.connected
-                netEaseStore.bindCache(state.connected ? netEaseSession.profile?.id : nil)
+                netEaseStore.bindCache(netEaseSession.reliableCacheIdentity)
                 netEaseState = state
                 if changed || (state.connected && !netEasePlayback.hasCurrentAccount) {
                     netEaseStore.reset()
@@ -1006,6 +1035,7 @@ final class AppModel {
                 if state.connected {
                     netEaseStore.activate()
                     if selectedMusicService == .netease { netEasePlayback.start() }
+                    else { netEasePlayback.resumeStoredRoomIfNeeded() }
                 } else {
                     netEasePlayback.stop()
                     if selectedMusicService == .netease { clearPlayback() }

@@ -21,6 +21,30 @@ final class AppleMusicSession: MusicSessionProviding {
     private var wantsConnection: Bool
     private(set) var mode: AppleMusicConnectionMode
 
+    private static let verifiedWebCacheKey = "lyra.appleMusic.webCacheIdentity.v1"
+
+    var reliableWebCacheIdentity: String? {
+        guard mode == .webAlternative, wantsConnection,
+              let token = try? webCredentials?.optionalMediaToken(), !token.isEmpty else { return nil }
+        let fingerprint = CatalogSnapshotCache.fingerprint(token)
+        if currentState.webAccountAuthenticated {
+            let region = currentState.storefront ?? ""
+            return fingerprint + ":" + region
+        }
+        if let error = currentState.error,
+           error == .musicFailure(AppleMusicWebAPI.expiredWebTokenMessage) {
+            return nil
+        }
+        guard let saved = defaults.stringArray(forKey: Self.verifiedWebCacheKey),
+              saved.count == 2, saved[0] == fingerprint else { return nil }
+        return fingerprint + ":" + saved[1]
+    }
+
+    private func rememberVerifiedWebCache(storefront: String) {
+        guard let token = try? webCredentials?.optionalMediaToken(), !token.isEmpty else { return }
+        defaults.set([CatalogSnapshotCache.fingerprint(token), storefront], forKey: Self.verifiedWebCacheKey)
+    }
+
     private var activeAccount: any AppleMusicAccountChecking {
         mode == .webAlternative ? webAccount : musicKitAccount
     }
@@ -241,6 +265,7 @@ final class AppleMusicSession: MusicSessionProviding {
                 currentState.catalogChecking = false
                 currentState.storefront = region
                 currentState.webAccountAuthenticated = true
+                rememberVerifiedWebCache(storefront: region)
                 currentState.capabilities = MusicServiceCapabilities(
                     canBrowse: true,
                     canPlayCatalog: true,
@@ -276,7 +301,12 @@ final class AppleMusicSession: MusicSessionProviding {
                     canEditPlaylists: false,
                     usesSystemRoutes: true
                 )
-                currentState.error = error as? MusicServiceError ?? .musicFailure(error.localizedDescription)
+                let serviceError = error as? MusicServiceError ?? .musicFailure(error.localizedDescription)
+                if serviceError == .musicFailure(AppleMusicWebAPI.expiredWebTokenMessage)
+                    || (error as? MusicCatalogError) == .signInRequired {
+                    defaults.removeObject(forKey: Self.verifiedWebCacheKey)
+                }
+                currentState.error = serviceError
             }
             publish()
             return
@@ -347,6 +377,7 @@ final class AppleMusicSession: MusicSessionProviding {
         connectionID = UUID()
         wantsConnection = false
         defaults.removeObject(forKey: "appleMusic.connected.v1")
+        defaults.removeObject(forKey: Self.verifiedWebCacheKey)
         subscriptionTask?.cancel()
         subscriptionTask = nil
         currentState = MusicConnectionState(mode: mode)

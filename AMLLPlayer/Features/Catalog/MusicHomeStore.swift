@@ -42,6 +42,13 @@ import Observation
         rows = page.items; next = page.next; total = page.total; loadedAt = Date()
         error = nil; visited.removeAll()
     }
+    func seedFromCache(_ shelf: CatalogSnapshotCache.Shelf) {
+        guard rows.isEmpty, loadedAt == nil else { return }
+        rows = shelf.rows
+        total = shelf.total
+        if !shelf.groups.isEmpty { groups = shelf.groups }
+    }
+
     fileprivate func load(query: MusicHomeQuery, store: MusicHomeStore, more: Bool, force: Bool) async {
         if force { cancel() }
         guard !isLoading, !more || next != nil else { return }
@@ -57,6 +64,16 @@ import Observation
                     self.rows = cached.rows
                     self.total = cached.total
                     self.groups = cached.groups
+                    if query == .recommendations, !cached.groups.isEmpty {
+                        for group in cached.groups.prefix(3) {
+                            let child = store.state(group.query)
+                            if child.rows.isEmpty,
+                               let childShelf = await store.cache(for: group.query)?.read(.home(group.query), as: CatalogSnapshotCache.Shelf.self),
+                               self.generation == epoch, store.identity == context {
+                                child.seedFromCache(childShelf)
+                            }
+                        }
+                    }
                 }
                 try Task.checkCancellation()
                 let page = try await store.request(query, next: cursor)
@@ -111,6 +128,11 @@ import Observation
         if provider.service == .netease {
             switch query {
             case .newAlbums, .mood, .catalog(.collection(.charts)): return publicCache
+            default: break
+            }
+        } else if provider.service == .appleMusic {
+            switch query {
+            case .catalog(.collection(.charts)), .liveStations: return publicCache
             default: break
             }
         }

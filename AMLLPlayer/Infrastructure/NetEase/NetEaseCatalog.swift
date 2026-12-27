@@ -7,8 +7,8 @@ import Foundation
     private var epoch = UUID()
     private var playlists: [String: [String: Any]] = [:]
     private var sequenceCache: [String: [MusicCatalogItem]] = [:]
-    var homeSections: [MusicLibrarySection] { session.currentState.connected ? [.playlists, .savedTracks, .dailySongs, .recommendations, .charts, .recent] : [.recommendations, .charts] }
-    var librarySections: [MusicLibrarySection] { session.currentState.connected ? [.savedTracks, .playlists, .savedAlbums, .followedArtists] : [] }
+    var homeSections: [MusicLibrarySection] { (session.currentState.connected || session.cachedProfile != nil) ? [.playlists, .savedTracks, .dailySongs, .recommendations, .charts, .recent] : [.recommendations, .charts] }
+    var librarySections: [MusicLibrarySection] { (session.currentState.connected || session.cachedProfile != nil) ? [.savedTracks, .playlists, .savedAlbums, .followedArtists] : [] }
     var searchKinds: [MusicCatalogKind] { [.track, .album, .artist, .playlist] }
     init(session: NetEaseSession) { self.session = session }
     func invalidate() { epoch = UUID(); playlists.removeAll(); sequenceCache.removeAll() }
@@ -23,14 +23,12 @@ import Foundation
     }
     func songs(_ ids: [String]) async throws -> [MusicCatalogItem] {
         var output: [MusicCatalogItem] = []
+        let authenticated = session.currentState.connected
         for start in stride(from: 0, to: ids.count, by: 100) {
             let batch = Array(ids[start..<min(ids.count, start + 100)])
             let c = String(data: try JSONSerialization.data(withJSONObject: batch.map { ["id": $0] }), encoding: .utf8)!
             let r = try await call("/v3/song/detail", ["c": c], privateData: false)
-            var byID: [String: MusicCatalogItem] = [:]
-            for v in r["songs"] as? [[String: Any]] ?? [] {
-                if let item = NetEaseDecoder.item(v, kind: .track) { byID[item.spotifyID] = item }
-            }
+            let byID = NetEaseDecoder.songs(from: r, authenticated: authenticated)
             output += batch.map { byID[$0] ?? NetEaseDecoder.missingTrack($0) }
         }
         return output

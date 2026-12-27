@@ -1,19 +1,28 @@
 import Foundation
 import Observation
 
-struct NetEaseProfile: Equatable {
+struct NetEaseProfile: Codable, Equatable, Sendable {
     var id: String
     var name: String
     var avatar: URL?
     var vipType: Int?
 }
 @MainActor @Observable final class NetEaseSession: MusicSessionProviding {
+    private struct CachedProfileRecord: Codable {
+        let cookieFingerprint: String
+        let profile: NetEaseProfile
+    }
+
+    private static let cachedProfileKey = "lyra.netease.cachedProfile.v1"
+
     enum QRPhase: Equatable {
         case idle, generating, waiting, scanned, expired, networkPaused, authorized
     }
 
     private(set) var currentState = MusicConnectionState()
     private(set) var profile: NetEaseProfile?
+    private(set) var cachedProfile: NetEaseProfile?
+    var reliableCacheIdentity: String? { profile?.id ?? cachedProfile?.id }
     private(set) var qrURL: URL?
     private(set) var qrPhase: QRPhase = .idle
     private(set) var qrStatus = String(localized: "未登录")
@@ -22,17 +31,24 @@ struct NetEaseProfile: Equatable {
     @ObservationIgnored private let continuation: AsyncStream<MusicConnectionState>.Continuation
     @ObservationIgnored let api: any NetEaseRequesting
     @ObservationIgnored private let store: any SpotifySessionDataStoring
+    @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var cookie: String?
     @ObservationIgnored private var generation = UUID()
     @ObservationIgnored private var polling: Task<Void, Never>?
     @ObservationIgnored private var foreground = true
     @ObservationIgnored nonisolated(unsafe) private var qrWake: CheckedContinuation<Void, Never>?
     init(api: any NetEaseRequesting = NetEaseAPI(),
-         store: any SpotifySessionDataStoring = KeychainSpotifySessionStore(service: "com.qingyaosheep.lyra.netease")) {
-        self.api = api; self.store = store
+         store: any SpotifySessionDataStoring = KeychainSpotifySessionStore(service: "com.qingyaosheep.lyra.netease"),
+         defaults: UserDefaults = .standard) {
+        self.api = api; self.store = store; self.defaults = defaults
         let stream = AsyncStream<MusicConnectionState>.makeStream(bufferingPolicy: .bufferingNewest(1))
         connectionStates = stream.stream; continuation = stream.continuation
         cookie = (try? store.load()).flatMap { String(data: $0, encoding: .utf8) }
+        if let cookie {
+            cachedProfile = Self.loadCachedProfile(cookie: cookie, defaults: defaults)
+        } else {
+            defaults.removeObject(forKey: Self.cachedProfileKey)
+        }
     }
     deinit {
         polling?.cancel()
@@ -64,7 +80,8 @@ struct NetEaseProfile: Equatable {
         cookie = candidate; currentState.contextID = UUID(); install(profile: p)
     }
     func disconnect() {
-        generation = UUID(); cancelQR(); cookie = nil; profile = nil
+        generation = UUID(); cancelQR(); cookie = nil; profile = nil; cachedProfile = nil
+        defaults.removeObject(forKey: Self.cachedProfileKey)
         try? store.remove(); currentState = .init(); publish()
     }
     func call(_ path: String, _ parameters: [String: Any] = [:], authenticated: Bool = true,
@@ -181,11 +198,26 @@ struct NetEaseProfile: Equatable {
     private func finishQR() { qrURL = nil; qrExpires = nil; currentState.requesting = false; publish() }
     private func install(profile p: NetEaseProfile) {
         if profile?.id != p.id { currentState.contextID = UUID() }
-        profile = p; currentState.connected = true; currentState.authorization = .authorized
+        profile = p
+        cachedProfile = p
+        if let cookie {
+            let record = CachedProfileRecord(cookieFingerprint: CatalogSnapshotCache.fingerprint(cookie), profile: p)
+            if let data = try? JSONEncoder().encode(record) {
+                defaults.set(data, forKey: Self.cachedProfileKey)
+            }
+        }
+        currentState.connected = true; currentState.authorization = .authorized
         currentState.error = nil
         currentState.capabilities = .init(canBrowse: true, canPlayCatalog: true, canModifyLibrary: true,
                                          canFavorite: true, canEditPlaylists: true, canEditQueue: true, canSelectQuality: true, usesSystemRoutes: true)
         publish()
+    }
+
+    private static func loadCachedProfile(cookie: String, defaults: UserDefaults) -> NetEaseProfile? {
+        guard let data = defaults.data(forKey: cachedProfileKey),
+              let record = try? JSONDecoder().decode(CachedProfileRecord.self, from: data),
+              record.cookieFingerprint == CatalogSnapshotCache.fingerprint(cookie) else { return nil }
+        return record.profile
     }
     private func publish() { continuation.yield(currentState) }
     static func decodeProfile(_ root: [String: Any]) throws -> NetEaseProfile {

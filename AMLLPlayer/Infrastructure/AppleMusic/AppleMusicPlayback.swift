@@ -631,9 +631,17 @@ final class AppleMusicPlayback: MusicPlaybackProviding {
     func roomQueueSnapshot(current: MusicCatalogItem?) async throws -> [MusicCatalogItem] {
         let first = upNext, last = appended
         guard let context = knownContext, [.playlist, .album].contains(context.kind),
+              !context.rawValue.hasPrefix(AppleMusicLocalLibraryStore.localIDPrefix),
               let current, let id = current.catalogID ?? (current.scope == .catalog ? current.spotifyID : nil)
         else { return first + last }
-        let ids = try await fetchWebCollectionTrackStoreIDs(resource: context).map(\.storeID)
+        let ids: [String]
+        do {
+            ids = try await fetchWebCollectionTrackStoreIDs(resource: context).map(\.storeID)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            return first + last
+        }
         guard context == knownContext, first == upNext, last == appended else { throw RoomPlaybackIssue.changed }
         guard let index = ids.firstIndex(of: id), index == ids.lastIndex(of: id) else { return first + last }
         let remaining = ids.dropFirst(index + 1).map { storeID in
@@ -645,17 +653,23 @@ final class AppleMusicPlayback: MusicPlaybackProviding {
 
     func restorePaused(_ current: MusicCatalogItem, pending: [MusicCatalogItem], position: Double) async throws {
         let token = commandGeneration, connection = session.connectionID
-        let items = [current] + pending
         func check() throws {
             try Task.checkCancellation()
             guard enabled, token == commandGeneration, connection == session.connectionID else { throw CancellationError() }
         }
         try check()
         if usesMediaPlayer {
-            let ids = items.compactMap {
+            guard let currentID = AppleMusicLocalLibraryStore.validStoreID(
+                current.catalogID ?? (current.scope == .catalog ? current.spotifyID : nil)
+            ) else {
+                mpPlayer.pause()
+                sample()
+                return
+            }
+            let pendingIDs = pending.compactMap {
                 AppleMusicLocalLibraryStore.validStoreID($0.catalogID ?? ($0.scope == .catalog ? $0.spotifyID : nil))
             }
-            guard ids.count == items.count else { throw RoomPlaybackIssue.unknown }
+            let ids = [currentID] + pendingIDs
             mpPlayer.setQueue(with: MPMusicPlayerStoreQueueDescriptor(storeIDs: ids))
             try await mpPlayer.prepareToPlay()
             try check()

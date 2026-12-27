@@ -74,7 +74,7 @@ struct CatalogHomeView: View {
     @State private var heroThemes: [String: MusicArtworkTheme] = [:]
     @State private var fmFailure: String?
 
-    private var context: String { "\(store.identity):\(model.currentServiceConnected):\(model.canBrowseCurrentService)" }
+    private var context: String { "\(store.identity):\(model.currentServiceConnected):\(model.hasCachedAccountBrowse):\(model.canBrowseCurrentService)" }
 
     private var activeTheme: MusicArtworkTheme {
         if let focusedFeaturedID, let matched = heroThemes[focusedFeaturedID] {
@@ -170,9 +170,10 @@ struct CatalogHomeView: View {
         .toolbar(.hidden, for: .navigationBar)
         .accessibilityIdentifier("catalogHome")
         .task(id: context) {
-            store.home.configure(connected: model.currentServiceConnected, browsing: model.canBrowseCurrentService)
+            let effectiveConnected = model.currentServiceConnected || model.hasCachedAccountBrowse
+            store.home.configure(connected: effectiveConnected, browsing: model.canBrowseCurrentService)
             async let featured: Void = store.home.prime()
-            if model.currentServiceConnected && model.canBrowseCurrentService { await store.loadProfile() }
+            if effectiveConnected && model.canBrowseCurrentService { await store.loadProfile() }
             await featured
         }
         .onChange(of: focusedFeaturedID) { old, new in
@@ -264,7 +265,7 @@ struct CatalogHomeView: View {
                     Text(store.home.hasRecentFeaturedTracks ? "最近播放" : "为你精选")
                         .font(.title2.bold())
                         .accessibilityAddTraits(.isHeader)
-                    if let name = store.profile?.displayName {
+                    if model.selectedMusicService != .appleMusic, let name = store.profile?.displayName {
                         Text("为 \(name) 精选")
                             .font(.subheadline.weight(.medium))
                             .foregroundStyle(.secondary)
@@ -426,7 +427,9 @@ private struct MusicHomeShelf: View {
                 }
                 .musicScrollBlurReveal()
             }
-            if state.loadedAt == nil && state.error == nil { MusicSkeleton().padding(.horizontal, 20) }
+            if state.loadedAt == nil && state.error == nil && state.rows.isEmpty && state.groups.isEmpty && state.replay == nil {
+                MusicSkeleton().padding(.horizontal, 20)
+            }
             if let error = state.error {
                 VStack(alignment: .leading) {
                     Text(section.title).font(.headline)

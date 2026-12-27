@@ -280,20 +280,18 @@ struct SettingsView: View {
     }
 
     private var accountName: String? {
-        guard model.currentServiceConnected else { return nil }
         switch model.selectedMusicService {
-        case .spotify: return model.catalog.profile?.displayName
+        case .spotify: return model.currentServiceConnected ? model.catalog.profile?.displayName : nil
         case .appleMusic: return nil
-        case .netease: return model.netEaseSession.profile?.name
+        case .netease: return model.netEaseSession.profile?.name ?? model.netEaseSession.cachedProfile?.name
         }
     }
 
     private var accountAvatar: URL? {
-        guard model.currentServiceConnected else { return nil }
         switch model.selectedMusicService {
-        case .spotify: return model.catalog.profile?.avatarURL
+        case .spotify: return model.currentServiceConnected ? model.catalog.profile?.avatarURL : nil
         case .appleMusic: return nil
-        case .netease: return model.netEaseSession.profile?.avatar
+        case .netease: return model.netEaseSession.profile?.avatar ?? model.netEaseSession.cachedProfile?.avatar
         }
     }
 
@@ -431,6 +429,22 @@ struct MusicPlaybackSettingsView: View {
                         }
                         .buttonStyle(SettingsRowButtonStyle())
                     }
+                }
+            }
+
+            SettingsSection(
+                "跨平台一起听（实验性）",
+                footer: "默认关闭。开启后，连接 Apple Music（免会员或官方 MusicKit）或 Spotify 时，可通过网易云账号与好友一起听，由本机订阅各自播放同一录音。请先核对适用平台条款与个人使用范围。"
+            ) {
+                SettingsGroup {
+                    Toggle(isOn: $model.experimentalCrossPlatformSyncEnabled.hapticSelection()) {
+                        SettingsIconToggleLabel(
+                            title: "实验性跨平台同步",
+                            icon: "person.2.wave.2",
+                            color: MusicProductStyle.accent
+                        )
+                    }
+                    .accessibilityIdentifier("experimentalCrossPlatformSync")
                 }
             }
         }
@@ -689,6 +703,7 @@ struct MusicStorageView: View {
             case .images:
                 for service in MusicServiceID.allCases { CatalogImageCache.shared.purgeDisk(service: service) }
                 CatalogImageCache.shared.clear()
+                CatalogSnapshotCache.purgeAllDiskSnapshots()
             }
             await refresh()
         } catch {
@@ -700,6 +715,8 @@ struct MusicStorageView: View {
     private func refresh() async {
         artworkBytes = ArtworkMediaCache.shared.byteCount
         imageBytes = Int64(CatalogImageCache.shared.byteCount)
+            + CatalogImageCache.shared.diskByteCount()
+            + CatalogSnapshotCache.diskByteCount()
         lyricsBytes = model.lyrics.cachedByteCount
         romanBytes = (try? await LyricsRomanizationEngine.shared.generatedCacheByteCount()) ?? 0
         aiTranslationBytes = await model.lyrics.aiTranslationCacheByteCount()
