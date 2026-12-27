@@ -37,6 +37,16 @@ final class AppleMusicPlayback: MusicPlaybackProviding {
     private let localLibrary: AppleMusicLocalLibraryStore
     private let systemArtwork = AppleMusicSystemArtwork()
     private var polling: Task<Void, Never>?
+    private var observationGeneration = UUID()
+    private var notificationTask: Task<Void, Never>?
+    private var lastMetadataRead: TimeInterval = -.infinity
+    var lyricsVisible = false {
+        didSet {
+            if lyricsVisible, !oldValue, polling != nil {
+                startPolling()
+            }
+        }
+    }
     private var subscriptions = Set<AnyCancellable>()
     private var mpNotificationsActive = false
     private var enabled = false
@@ -69,7 +79,7 @@ final class AppleMusicPlayback: MusicPlaybackProviding {
         continuation = stream.continuation
     }
 
-    deinit { polling?.cancel(); continuation.finish() }
+    deinit { notificationTask?.cancel(); polling?.cancel(); continuation.finish() }
 
     func start() {
         enabled = true; schedule()
@@ -113,6 +123,10 @@ final class AppleMusicPlayback: MusicPlaybackProviding {
     private func stopObservation() {
         polling?.cancel()
         polling = nil
+        observationGeneration = UUID()
+        notificationTask?.cancel()
+        notificationTask = nil
+        lastMetadataRead = -.infinity
         subscriptions.removeAll()
         if mpNotificationsActive {
             mpPlayer.endGeneratingPlaybackNotifications()
@@ -122,67 +136,75 @@ final class AppleMusicPlayback: MusicPlaybackProviding {
 
     private func schedule() {
         guard enabled, activeObservation, session.currentState.connected, polling == nil else { return }
+        let generation = observationGeneration
         if usesMediaPlayer {
-            if !mpNotificationsActive {
-                mpPlayer.beginGeneratingPlaybackNotifications()
-                mpNotificationsActive = true
-            }
+            let player = mpPlayer
             let center = NotificationCenter.default
-            center.publisher(for: .MPMusicPlayerControllerNowPlayingItemDidChange, object: mpPlayer)
-                .sink { [weak self] _ in
-                    Task { @MainActor in
-                        await Task.yield()
-                        guard let self, self.enabled, self.activeObservation else { return }
-                        self.sample()
+            for name in [Notification.Name.MPMusicPlayerControllerNowPlayingItemDidChange,
+                         Notification.Name.MPMusicPlayerControllerPlaybackStateDidChange] {
+                center.publisher(for: name, object: player)
+                    .sink { @Sendable [weak self] _ in
+                        Task { @MainActor in self?.requestSample(generation) }
                     }
-                }
-                .store(in: &subscriptions)
-            center.publisher(for: .MPMusicPlayerControllerPlaybackStateDidChange, object: mpPlayer)
-                .sink { [weak self] _ in
-                    Task { @MainActor in
-                        await Task.yield()
-                        guard let self, self.enabled, self.activeObservation else { return }
-                        self.sample()
-                    }
-                }
-                .store(in: &subscriptions)
-            polling = Task { [weak self] in
-                while !Task.isCancelled {
-                    guard let self, enabled, activeObservation, session.currentState.connected else { return }
-                    sample()
-                    let isPlaying = usesMediaPlayer
-                        ? mpPlayer.playbackState == .playing
-                        : player.state.playbackStatus == .playing
-                    let interval = isPlaying ? (foreground ? 250 : 1500) : (foreground ? 1000 : 3000)
-                    do { try await Task.sleep(for: .milliseconds(interval)) } catch { return }
-                }
+                    .store(in: &subscriptions)
             }
-            return
+            player.beginGeneratingPlaybackNotifications()
+            mpNotificationsActive = true
+        } else {
+            player.state.objectWillChange.sink { @Sendable [weak self] in
+                Task { @MainActor in self?.requestSample(generation) }
+            }.store(in: &subscriptions)
+            player.queue.objectWillChange.sink { @Sendable [weak self] in
+                Task { @MainActor in self?.requestSample(generation, queueChanged: true) }
+            }.store(in: &subscriptions)
         }
-        player.state.objectWillChange.sink { [weak self] in
-            Task { @MainActor in
-                await Task.yield()
-                guard let self, self.enabled, self.activeObservation else { return }
-                self.sample()
-            }
-        }.store(in: &subscriptions)
-        player.queue.objectWillChange.sink { [weak self] in
-            Task { @MainActor in
-                await Task.yield()
-                guard let self, self.enabled, self.activeObservation else { return }
-                self.knownContext = nil // External mutations invalidate the app's queue assumptions.
-                self.sample()
-            }
-        }.store(in: &subscriptions)
+        startPolling()
+    }
+
+    private func requestSample(_ generation: UUID, queueChanged: Bool = false) {
+        guard generation == observationGeneration, enabled, activeObservation else { return }
+        if queueChanged { knownContext = nil }
+        guard notificationTask == nil else { return }
+        notificationTask = Task { [weak self] in
+            // Queue and state changes often arrive together, before the player commits them.
+            try? await Task.sleep(for: .milliseconds(16))
+            guard !Task.isCancelled, let self, generation == observationGeneration else { return }
+            notificationTask = nil
+            sample()
+        }
+    }
+
+    private func startPolling(afterSeek: Bool = false) {
+        polling?.cancel()
         polling = Task { [weak self] in
+            if afterSeek { try? await Task.sleep(for: .milliseconds(250)) }
             while !Task.isCancelled {
-                guard let self, enabled, activeObservation, session.currentState.connected else { return }
-                sample()
-                let isPlaying = player.state.playbackStatus == .playing
-                let interval = isPlaying ? (foreground ? 250 : 1500) : (foreground ? 1000 : 3000)
+                guard let interval = self?.poll() else { return }
                 do { try await Task.sleep(for: .milliseconds(interval)) } catch { return }
             }
         }
+    }
+
+    private func poll() -> Int? {
+        guard enabled, activeObservation, session.currentState.connected else { return nil }
+        let now = ProcessInfo.processInfo.systemUptime
+        if let previous, pendingSeek == nil,
+           !AppleMusicSampling.needsMetadata(previous: previous, lastRead: lastMetadataRead, now: now) {
+            let position = usesMediaPlayer ? mpPlayer.currentPlaybackTime : player.playbackTime
+            if AppleMusicSampling.needsResync(previous, time: position, now: ProcessInfo.processInfo.systemUptime) {
+                // A discontinuity may also mean the song or play state changed.
+                sample()
+            } else {
+                emitSample(item: previous.item, entryID: knownEntryID, time: position,
+                           isPlaying: previous.isPlaying, playbackRate: previous.playbackRate,
+                           shuffleEnabled: previous.shuffleEnabled, repeatMode: previous.repeatMode)
+            }
+        } else {
+            sample()
+        }
+        return AppleMusicSampling.intervalMS(playing: previous?.isPlaying == true, foreground: foreground,
+                                             needsPreciseClock: lyricsVisible || backgroundLyricsEnabled,
+                                             seeking: pendingSeek != nil)
     }
 
     func refresh() async throws {
@@ -222,6 +244,7 @@ final class AppleMusicPlayback: MusicPlaybackProviding {
             player.playbackTime = target
         }
         sample()
+        if polling != nil, pendingSeek != nil { startPolling(afterSeek: true) }
     }
 
     func skipNext() async throws {
@@ -663,6 +686,7 @@ final class AppleMusicPlayback: MusicPlaybackProviding {
 
     private func sample() {
         guard enabled, activeObservation, session.currentState.connected else { return }
+        lastMetadataRead = ProcessInfo.processInfo.systemUptime
         if usesMediaPlayer {
             sampleMediaPlayer()
             return
@@ -702,6 +726,7 @@ final class AppleMusicPlayback: MusicPlaybackProviding {
     }
 
     private func sampleMediaPlayer() {
+        let mpPlayer = self.mpPlayer
         let media = mpPlayer.nowPlayingItem
         var item: PlaybackItem?
         if let media {
@@ -736,7 +761,8 @@ final class AppleMusicPlayback: MusicPlaybackProviding {
         }
         let time = mpPlayer.currentPlaybackTime
         let playing = mpPlayer.playbackState == .playing
-        let currentShuffle = mpPlayer.shuffleMode == .songs || mpPlayer.shuffleMode == .albums
+        let shuffle = mpPlayer.shuffleMode
+        let currentShuffle = shuffle == .songs || shuffle == .albums
         let currentRepeatMode: MusicRepeatMode
         switch mpPlayer.repeatMode {
         case .one: currentRepeatMode = .one

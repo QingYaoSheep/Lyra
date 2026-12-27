@@ -300,7 +300,7 @@ struct AppleMusicQueueView: View {
 
     private var queueContent: some View {
         List {
-            if let item = model.playbackSnapshot?.item {
+            if let item = model.catalogPlayback?.item {
                 Section("正在播放") {
                     HStack(spacing: 12) {
                         CatalogArtwork(url: item.artworkURL, size: 48).accessibilityHidden(true)
@@ -369,7 +369,7 @@ struct AppleMusicCurrentFavorite: View {
     @State private var item: MusicCatalogItem?
     @State private var busy = false
     private var resource: MusicResourceID? {
-        guard let track = model.playbackSnapshot?.item, let id = track.id, track.service == .appleMusic, !track.isEpisode else { return nil }
+        guard let track = model.catalogPlayback?.item, let id = track.id, track.service == .appleMusic, !track.isEpisode else { return nil }
         return .init(service: .appleMusic, kind: .track, scope: track.resourceScope, rawValue: id)
     }
 

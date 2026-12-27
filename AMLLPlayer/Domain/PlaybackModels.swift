@@ -70,6 +70,13 @@ struct PlaybackSnapshot: Equatable, Sendable {
     var seekConfirmation: PlaybackSeekConfirmation?
     var seekRequest: PlaybackSeekRequest?
 
+    func hasSameCatalogPresentation(as other: PlaybackSnapshot?) -> Bool {
+        guard let other else { return false }
+        return item == other.item && isPlaying == other.isPlaying && duration == other.duration
+            && restrictions == other.restrictions && device == other.device
+            && (isPlaying || position == other.position)
+    }
+
     static func empty(
         source: PlaybackSnapshotSource,
         sampledAtUptime: TimeInterval

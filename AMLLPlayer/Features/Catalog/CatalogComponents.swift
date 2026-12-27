@@ -340,7 +340,7 @@ struct CatalogRowView: View {
     @State private var failure: String?
 
     private var isPlaying: Bool {
-        MusicTrackNowPlayingMatcher.isPlaying(row.item, snapshot: model.playbackSnapshot)
+        MusicTrackNowPlayingMatcher.isPlaying(row.item, snapshot: model.catalogPlayback)
     }
 
     private var subtitleText: String {

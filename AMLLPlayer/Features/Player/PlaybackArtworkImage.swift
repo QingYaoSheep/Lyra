@@ -19,17 +19,12 @@ struct PlaybackArtworkImage<Content: View, Placeholder: View>: View {
                 }
             }
             .task(id: url) {
-                do {
-                    let data = try await ArtworkImageData.load(url)
-                    try Task.checkCancellation()
-                    guard let image = UIImage(data: data) else { return }
-                    localImage = image
-                    loadedURL = url
-                } catch is CancellationError {}
-                catch {
-                    guard !Task.isCancelled else { return }
-                    localImage = nil; loadedURL = nil
-                }
+                // Mini player, full-screen player and reflection can all mount during a zoom.
+                // Reuse one bounded ImageIO decode, including when those requests overlap.
+                let frame = await ImmersiveStillArtworkCache.shared.load(url)
+                guard !Task.isCancelled else { return }
+                localImage = frame.map { UIImage(cgImage: $0.image) }
+                loadedURL = url
             }
         } else {
             AsyncImage(url: url, content: content, placeholder: placeholder)

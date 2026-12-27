@@ -205,7 +205,7 @@ struct MusicHomeQuickPicksShelf: View {
     }
 
     private func quickTile(_ row: MusicCatalogRow) -> some View {
-        let isPlaying = MusicTrackNowPlayingMatcher.isPlaying(row.item, snapshot: model.playbackSnapshot)
+        let isPlaying = MusicTrackNowPlayingMatcher.isPlaying(row.item, snapshot: model.catalogPlayback)
         return HStack(spacing: 4) {
             Button {
                 AppHaptics.shared.play(.controlTap)
@@ -334,7 +334,7 @@ struct MusicHomeSongColumnsShelf: View {
     }
 
     private func trackRow(_ row: MusicCatalogRow) -> some View {
-        let isPlaying = MusicTrackNowPlayingMatcher.isPlaying(row.item, snapshot: model.playbackSnapshot)
+        let isPlaying = MusicTrackNowPlayingMatcher.isPlaying(row.item, snapshot: model.catalogPlayback)
         return HStack(spacing: 4) {
             Button {
                 AppHaptics.shared.play(.controlTap)

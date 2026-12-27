@@ -630,6 +630,69 @@ final class AppleMusicIntegrationTests: XCTestCase {
         }
     }
 
+    func testAppleMusicSamplingCadenceMetadataAndResync() {
+        XCTAssertEqual(AppleMusicSampling.intervalMS(playing: true, foreground: true, needsPreciseClock: false, seeking: false), 1000)
+        XCTAssertEqual(AppleMusicSampling.intervalMS(playing: true, foreground: true, needsPreciseClock: true, seeking: false), 250)
+        XCTAssertEqual(AppleMusicSampling.intervalMS(playing: false, foreground: true, needsPreciseClock: true, seeking: false), 1000)
+        XCTAssertEqual(AppleMusicSampling.intervalMS(playing: false, foreground: false, needsPreciseClock: true, seeking: true), 250)
+        XCTAssertEqual(AppleMusicSampling.intervalMS(playing: true, foreground: false, needsPreciseClock: false, seeking: false), 1500)
+        XCTAssertEqual(AppleMusicSampling.intervalMS(playing: false, foreground: false, needsPreciseClock: false, seeking: false), 3000)
+
+        let itemWithoutArtwork = PlaybackItem(
+            id: "1440857781", uri: "applemusic:song:1440857781", title: "Track", artists: ["Artist"],
+            albumTitle: nil, artworkURL: nil, duration: 180, isEpisode: false, isAdvertisement: false,
+            service: .appleMusic, catalogID: "1440857781"
+        )
+        var itemWithArtwork = itemWithoutArtwork
+        itemWithArtwork.artworkURL = URL(string: "https://is1-ssl.mzstatic.com/image/thumb/1000x1000bb.jpg")
+        let noArtSnapshot = PlaybackSnapshot(
+            item: itemWithoutArtwork, isPlaying: true, position: 10, duration: 180,
+            device: nil, restrictions: .unrestricted, source: .musicKit, sampledAtUptime: 100
+        )
+        let artSnapshot = PlaybackSnapshot(
+            item: itemWithArtwork, isPlaying: true, position: 10, duration: 180,
+            device: nil, restrictions: .unrestricted, source: .musicKit, sampledAtUptime: 100
+        )
+        XCTAssertTrue(AppleMusicSampling.needsMetadata(previous: nil, lastRead: 100, now: 101))
+        XCTAssertFalse(AppleMusicSampling.needsMetadata(previous: noArtSnapshot, lastRead: 100, now: 101.5))
+        XCTAssertTrue(AppleMusicSampling.needsMetadata(previous: noArtSnapshot, lastRead: 100, now: 102.0))
+        XCTAssertFalse(AppleMusicSampling.needsMetadata(previous: artSnapshot, lastRead: 100, now: 102.5))
+        XCTAssertTrue(AppleMusicSampling.needsMetadata(previous: artSnapshot, lastRead: 100, now: 103.0))
+
+        XCTAssertFalse(AppleMusicSampling.needsResync(artSnapshot, time: 11.05, now: 101.0))
+        XCTAssertTrue(AppleMusicSampling.needsResync(artSnapshot, time: 11.30, now: 101.0))
+        XCTAssertTrue(AppleMusicSampling.needsResync(artSnapshot, time: -1, now: 101.0))
+        XCTAssertTrue(AppleMusicSampling.needsResync(artSnapshot, time: 180.0, now: 271.0))
+    }
+
+    func testCatalogPlaybackPresentationIgnoresActivePlaybackClockTicks() {
+        let track = PlaybackItem(
+            id: "1440857781", uri: "applemusic:song:1440857781", title: "Track", artists: ["Artist"],
+            albumTitle: nil, artworkURL: nil, duration: 200, isEpisode: false, isAdvertisement: false,
+            service: .appleMusic, catalogID: "1440857781"
+        )
+        let playingA = PlaybackSnapshot(
+            item: track, isPlaying: true, position: 12.0, duration: 200,
+            device: nil, restrictions: .unrestricted, source: .musicKit, sampledAtUptime: 10
+        )
+        let playingB = PlaybackSnapshot(
+            item: track, isPlaying: true, position: 13.0, duration: 200,
+            device: nil, restrictions: .unrestricted, source: .musicKit, sampledAtUptime: 11
+        )
+        let pausedA = PlaybackSnapshot(
+            item: track, isPlaying: false, position: 13.0, duration: 200,
+            device: nil, restrictions: .unrestricted, source: .musicKit, sampledAtUptime: 12
+        )
+        let pausedMoved = PlaybackSnapshot(
+            item: track, isPlaying: false, position: 42.0, duration: 200,
+            device: nil, restrictions: .unrestricted, source: .musicKit, sampledAtUptime: 13
+        )
+        XCTAssertFalse(playingA.hasSameCatalogPresentation(as: nil))
+        XCTAssertTrue(playingB.hasSameCatalogPresentation(as: playingA))
+        XCTAssertFalse(pausedA.hasSameCatalogPresentation(as: playingB))
+        XCTAssertFalse(pausedMoved.hasSameCatalogPresentation(as: pausedA))
+    }
+
     private static func makeWebPlayJWT(tag: String) -> String {
         func encode(_ object: [String: Any]) -> String {
             let data = try! JSONSerialization.data(withJSONObject: object)

@@ -48,6 +48,8 @@ final class AppModel {
 
     private(set) var sessionState: SpotifySessionState
     private(set) var playbackSnapshot: PlaybackSnapshot?
+    /// Catalog rows and the zoom source need track and controls, never clock ticks.
+    private(set) var catalogPlayback: PlaybackSnapshot?
     /// Monotonic lyric-time anchor revision. Renderer input uses this instead
     /// of guessing a seek from a normal playback snapshot correction.
     @ObservationIgnored private var lyricsProgressDraft: (track: String, time: Double)?
@@ -425,11 +427,13 @@ final class AppModel {
 
     func beginLyricsPageVisibility() {
         lyricsPageVisibleCount += 1
+        (applePlayback as? AppleMusicPlayback)?.lyricsVisible = true
         syncIdleTimer()
     }
 
     func endLyricsPageVisibility() {
         lyricsPageVisibleCount = max(0, lyricsPageVisibleCount - 1)
+        (applePlayback as? AppleMusicPlayback)?.lyricsVisible = lyricsPageVisibleCount > 0
         syncIdleTimer()
     }
 
@@ -1072,6 +1076,7 @@ final class AppModel {
         lyricsMetadataTask?.cancel()
         lyrics.update(track: nil)
         playbackSnapshot = nil
+        catalogPlayback = nil
         syncIdleTimer()
         lyricsSeekPosition = nil
         pendingLyricsSeek = nil; frozenSeekPosition = nil; lastLyricsSeekConfirmation = nil
@@ -1112,11 +1117,13 @@ final class AppModel {
             lyricsSeekRevision &+= 1
             confirmedLyricSeekLine = lineID.map { (lyricsSeekRevision, $0) }
         }
+        let metadataChanged = playbackSnapshot?.item != snapshot.item
         playbackSnapshot = snapshot
+        if !snapshot.hasSameCatalogPresentation(as: catalogPlayback) { catalogPlayback = snapshot }
         clock = PlayerClock(anchor: snapshot)
         sleepTimer.handleTrackChange(previousURI: previousURI, currentURI: snapshot.item?.uri, isPlaying: snapshot.isPlaying)
         syncIdleTimer()
-        updateLyricsMetadata(snapshot.item)
+        if metadataChanged { updateLyricsMetadata(snapshot.item) }
         desktopLyrics.playbackChanged()
         if lockScreenLyricsEnabled { lockScreenLyrics.synchronize(self) }
         refreshBackgroundLyricsRuntime()

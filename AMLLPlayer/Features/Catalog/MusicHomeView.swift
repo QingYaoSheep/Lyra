@@ -118,7 +118,7 @@ struct CatalogHomeView: View {
                         if !model.currentServiceConnected || !model.canBrowseCurrentService {
                             MusicConnectionCard(model: model).padding(.horizontal, 20)
                         }
-                        if model.currentServiceConnected && !model.canBrowseCurrentService, let item = model.playbackSnapshot?.item {
+                        if model.currentServiceConnected && !model.canBrowseCurrentService, let item = model.catalogPlayback?.item {
                             Button(action: openPlayer) {
                                 Label("打开 \(item.title) 的歌词", systemImage: "quote.bubble")
                                     .font(.subheadline.weight(.semibold))
@@ -240,7 +240,7 @@ struct CatalogHomeView: View {
     }
 
     private func startPersonalFM() {
-        if model.netEasePlayback.isPersonalFM, model.playbackSnapshot?.isPlaying == true {
+        if model.netEasePlayback.isPersonalFM, model.catalogPlayback?.isPlaying == true {
             openPlayer()
             return
         }

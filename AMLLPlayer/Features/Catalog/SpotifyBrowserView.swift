@@ -30,7 +30,7 @@ struct MusicBrowserView: View {
         Group {
             if #available(iOS 26.1, *), !usesLegacyPlayerForTesting {
                 tabs.tabBarMinimizeBehavior(.onScrollDown)
-                    .tabViewBottomAccessory(isEnabled: model.playbackSnapshot?.item != nil && model.currentServiceConnected) { accessory }
+                    .tabViewBottomAccessory(isEnabled: model.catalogPlayback?.item != nil && model.currentServiceConnected) { accessory }
             } else if #available(iOS 26.0, *), !usesLegacyPlayerForTesting {
                 tabs.tabBarMinimizeBehavior(.onScrollDown)
             } else { tabs }
@@ -45,7 +45,7 @@ struct MusicBrowserView: View {
     }
     @available(iOS 26.0, *)
     @ViewBuilder private var accessory: some View {
-        if let snapshot = model.playbackSnapshot, snapshot.item != nil, model.currentServiceConnected {
+        if let snapshot = model.catalogPlayback, snapshot.item != nil, model.currentServiceConnected {
             TabMusicAccessory(model: model, snapshot: snapshot, namespace: playerNamespace, openPlayer: openPlayer)
         }
     }
@@ -137,7 +137,7 @@ private struct MusicTabNavigationStack<Content: View>: View {
         // Reserve space within the selected tab, above the system tab bar.
         // An inset around TabView itself does not protect its native controls.
         .safeAreaInset(edge: .bottom, spacing: usesTabAccessory ? 0 : 8) {
-            if !usesTabAccessory, let snapshot = model.playbackSnapshot,
+            if !usesTabAccessory, let snapshot = model.catalogPlayback,
                snapshot.item != nil, model.currentServiceConnected {
                 MiniPlayerBar(model: model, snapshot: snapshot, openPlayer: openPlayer)
                     .matchedTransitionSource(id: "nowPlaying", in: playerNamespace)
