@@ -5,7 +5,7 @@ import Foundation
 /// AVFoundation; moving a .movpkg can invalidate its internal references.
 @MainActor
 final class ArtworkMediaCache {
-    static let shared = ArtworkMediaCache()
+    static let shared = ArtworkMediaCache(lockScreenStore: .shared)
     static let maximumBytes: Int64 = 200 * 1024 * 1024
     private struct Entry: Codable {
         var key: String
@@ -18,11 +18,15 @@ final class ArtworkMediaCache {
     private let root: URL
     private let sandbox: URL
     private let registry: URL
+    // prune() needs the combined budget during init. Never look up Self.shared from that path.
+    private let lockScreenStore: LockScreenAnimatedArtworkStore?
     private let limit: Int64
     private var entries: [Entry] = []
     private var cachedTotalBytes: Int64?
 
-    init(root: URL? = nil, sandbox: URL = URL(fileURLWithPath: NSHomeDirectory()), limit: Int64 = maximumBytes) {
+    init(root: URL? = nil, sandbox: URL = URL(fileURLWithPath: NSHomeDirectory()), limit: Int64 = maximumBytes,
+         lockScreenStore: LockScreenAnimatedArtworkStore? = nil) {
+        self.lockScreenStore = lockScreenStore
         self.sandbox = sandbox.standardizedFileURL.resolvingSymlinksInPath()
         self.root = (root ?? FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("AnimatedArtwork", isDirectory: true)).standardizedFileURL.resolvingSymlinksInPath()
@@ -51,7 +55,8 @@ final class ArtworkMediaCache {
     }
 
     func cached(_ remote: URL) -> URL? {
-        guard let index = entries.firstIndex(where: { $0.key == key(remote) }),
+        let remoteKey = key(remote)
+        guard let index = entries.firstIndex(where: { $0.key == remoteKey }),
               entries[index].unusable != true,
               let url = safeURL(entries[index].relativePath) else { return nil }
         let actualBytes = size(url)
@@ -84,6 +89,7 @@ final class ArtworkMediaCache {
     /// A local file is admitted atomically after a successful download. An
     /// oversized asset is rejected rather than evicting everything then keeping it.
     func insert(_ local: URL, for remote: URL, managedPackage: Bool) throws -> URL {
+        let remoteKey = key(remote)
         let destination: URL
         if managedPackage {
             destination = local.standardizedFileURL.resolvingSymlinksInPath()
@@ -95,7 +101,7 @@ final class ArtworkMediaCache {
             // entry. A missing, corrupt or oversized replacement must not
             // destroy the last usable cover for the same remote URL.
             try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-            destination = root.appendingPathComponent(key(remote) + "-" + UUID().uuidString + ".mp4")
+            destination = root.appendingPathComponent(remoteKey + "-" + UUID().uuidString + ".mp4")
             try FileManager.default.moveItem(at: local, to: destination)
         }
         let bytes = size(destination)
@@ -103,7 +109,7 @@ final class ArtworkMediaCache {
             try? FileManager.default.removeItem(at: destination)
             throw CocoaError(.fileWriteOutOfSpace)
         }
-        for entry in entries where entry.key == key(remote) {
+        for entry in entries where entry.key == remoteKey {
             if let previous = safeURL(entry.relativePath), previous != destination,
                FileManager.default.fileExists(atPath: previous.path)
             {
@@ -111,8 +117,8 @@ final class ArtworkMediaCache {
                 catch { try? FileManager.default.removeItem(at: destination); throw error }
             }
         }
-        entries.removeAll { $0.key == key(remote) }
-        entries.append(.init(key: key(remote), relativePath: String(destination.path.dropFirst(sandbox.path.count + 1)), accessed: Date(), bytes: bytes))
+        entries.removeAll { $0.key == remoteKey }
+        entries.append(.init(key: remoteKey, relativePath: String(destination.path.dropFirst(sandbox.path.count + 1)), accessed: Date(), bytes: bytes))
         prune()
         guard byteCount <= limit else {
             // If an older package cannot be removed, reject the new admission
@@ -120,7 +126,7 @@ final class ArtworkMediaCache {
             try? FileManager.default.removeItem(at: destination)
             // Keep ownership if rollback itself fails so clear/prune can retry.
             if !FileManager.default.fileExists(atPath: destination.path) {
-                entries.removeAll { $0.key == key(remote) }
+                entries.removeAll { $0.key == remoteKey }
             }
             save()
             throw CocoaError(.fileWriteOutOfSpace)
@@ -129,7 +135,7 @@ final class ArtworkMediaCache {
     }
 
     var byteCount: Int64 {
-        let lockScreenBytes = isSharedInstance ? LockScreenAnimatedArtworkStore.shared.byteCount() : 0
+        let lockScreenBytes = lockScreenStore?.byteCount() ?? 0
         if let cachedTotalBytes {
             return cachedTotalBytes + lockScreenBytes
         }
@@ -145,14 +151,8 @@ final class ArtworkMediaCache {
             do { try FileManager.default.removeItem(at: url); return true }
             catch { return false }
         }
-        if isSharedInstance {
-            LockScreenAnimatedArtworkStore.shared.clearDiskCache()
-        }
+        lockScreenStore?.clearDiskCache()
         save()
-    }
-
-    private var isSharedInstance: Bool {
-        self === Self.shared
     }
 
     private func prune() {

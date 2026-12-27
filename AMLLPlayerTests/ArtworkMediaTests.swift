@@ -3,6 +3,32 @@ import XCTest
 
 @MainActor
 final class ArtworkMediaTests: XCTestCase {
+    func testSharedCacheFirstAccessCanFinishPruning() {
+        let shared = ArtworkMediaCache.shared
+        XCTAssertTrue(shared === ArtworkMediaCache.shared)
+        XCTAssertGreaterThanOrEqual(shared.byteCount, 0)
+    }
+
+    func testInitialPruneUsesOnlyTheInjectedLockScreenStore() throws {
+        let sandbox = try temporarySandbox()
+        defer { try? FileManager.default.removeItem(at: sandbox) }
+        let root = sandbox.appendingPathComponent("cache")
+        let store = LockScreenAnimatedArtworkStore(rootDirectory: sandbox.appendingPathComponent("clips"))
+        let clip = store.rootDirectory.appendingPathComponent("clip.mp4")
+        let download = sandbox.appendingPathComponent("download")
+        let remote = try XCTUnwrap(URL(string: "https://example.com/cover.mp4"))
+        let isolated = ArtworkMediaCache(root: root, sandbox: sandbox, limit: 5)
+        try Data([1, 2, 3]).write(to: download)
+        _ = try isolated.insert(download, for: remote, managedPackage: false)
+        try Data([4, 5, 6]).write(to: clip)
+        XCTAssertEqual(isolated.byteCount, 3)
+        let restored = ArtworkMediaCache(root: root, sandbox: sandbox, limit: 5, lockScreenStore: store)
+        XCTAssertNil(restored.cached(remote))
+        XCTAssertEqual(restored.byteCount, 3)
+        restored.clear()
+        XCTAssertEqual(store.byteCount(), 0)
+    }
+
     func testTruncatedAndSystemRemovedMediaCannotRemainCacheHits() throws {
         let sandbox = try temporarySandbox()
         defer { try? FileManager.default.removeItem(at: sandbox) }
