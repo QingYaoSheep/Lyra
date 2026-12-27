@@ -1846,7 +1846,7 @@ private struct QuickSettingsNetEaseLoginView: View {
                 .accessibilityHidden(showingCookieImport)
 
             if showingCookieImport {
-                let destination = NetEaseCookieImportView(session: model.netEaseSession)
+                let destination = NetEaseCookieImportView(session: model.netEaseSession, onImported: { showingCookieImport = false })
                     .lyricsQuickSettingsDestination("高级登录方式")
                 if let quickSettingsNavigation {
                     destination

@@ -222,8 +222,9 @@ struct NetEaseLoginView: View {
     }
 }
 
-private struct NetEaseCookieImportView: View {
+struct NetEaseCookieImportView: View {
     let session: NetEaseSession
+    var onImported: (() -> Void)? = nil
     @State private var cookie = ""
     @State private var importing = false
     @State private var failure: String?
@@ -264,7 +265,7 @@ private struct NetEaseCookieImportView: View {
             defer { importing = false; cookie = "" }
             do {
                 try await session.importCookie(input)
-                dismiss()
+                if let onImported { onImported() } else { dismiss() }
             } catch is CancellationError {
                 return
             } catch {
