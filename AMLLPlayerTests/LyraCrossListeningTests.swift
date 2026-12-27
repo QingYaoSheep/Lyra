@@ -110,12 +110,18 @@ final class LyraCrossListeningTests: XCTestCase {
         let retained = await other.read(.profile, as: String.self)
         XCTAssertNil(purged)
         XCTAssertEqual(retained, "other")
-        let files = try XCTUnwrap(FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil))
-        for case let file as URL in files where !file.hasDirectoryPath {
-            try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 0)], ofItemAtPath: file.path)
-        }
+        try expireFiles(in: root)
         let expired = await other.read(.profile, as: String.self)
         XCTAssertNil(expired)
+    }
+
+    private func expireFiles(in root: URL) throws {
+        let files = try XCTUnwrap(FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.isRegularFileKey]))
+        for case let file as URL in files {
+            if try file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true {
+                try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 0)], ofItemAtPath: file.path)
+            }
+        }
     }
 
     func testArtworkOwnershipUsesDomainBoundaries() throws {
