@@ -101,6 +101,54 @@ final class SpotifyCatalogStoreTests: XCTestCase {
         XCTAssertEqual(provider.invalidations, 1)
     }
 
+    func testReconnectReopensOnlyVerifiedAccountAndOfflineRefreshKeepsRows() async throws {
+        let suite = "LyraTests." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+        defer {
+            defaults.removePersistentDomain(forName: suite)
+            try? FileManager.default.removeItem(at: root)
+        }
+        let provider = CatalogTestProvider()
+        let store = MusicCatalogStore(provider: provider, defaults: defaults, snapshotRoot: root)
+        store.bindSpotifyCredential("credential-a")
+        store.activate()
+        await store.loadProfile()
+        store.rememberSearch("private")
+        let query = MusicCatalogQuery.collection(.savedAlbums)
+        provider.responses = [.success(.init(items: [row("first")], next: nil, total: 1))]
+        await store.page(query).load(query: query, provider: provider)
+        store.bindSpotifyCredential(nil)
+        XCTAssertNil(store.profile)
+        XCTAssertTrue(store.searchHistory.isEmpty)
+
+        let reopened = MusicCatalogStore(provider: provider, defaults: defaults, snapshotRoot: root)
+        reopened.bindSpotifyCredential("credential-a")
+        reopened.activate()
+        XCTAssertEqual(reopened.searchHistory, ["private"])
+        provider.responses = [.failure(.offline)]
+        let page = reopened.page(query)
+        await page.load(query: query, provider: provider)
+        XCTAssertEqual(page.rows.first?.id, "first")
+        XCTAssertEqual(page.error, .offline)
+
+        reopened.bindSpotifyCredential("rotated-a")
+        XCTAssertTrue(reopened.searchHistory.isEmpty)
+        await reopened.loadProfile()
+        XCTAssertEqual(reopened.searchHistory, ["private"])
+        reopened.bindSpotifyCredential("credential-b")
+        provider.profileID = "second"
+        await reopened.loadProfile()
+        XCTAssertTrue(reopened.searchHistory.isEmpty)
+        XCTAssertEqual(reopened.profile?.accountID, "second")
+        reopened.rememberSearch("second")
+        reopened.bindCache(nil, purge: true)
+        reopened.bindSpotifyCredential("credential-b")
+        XCTAssertTrue(reopened.searchHistory.isEmpty)
+        let barrier = CatalogSnapshotCache(service: .spotify, identity: "cleanup", root: root)
+        _ = await barrier.read(.profile, as: MusicProfile.self)
+    }
+
     private func waitForRequest(_ provider: CatalogTestProvider) async {
         for _ in 0..<1_000 {
             if provider.pending != nil { return }

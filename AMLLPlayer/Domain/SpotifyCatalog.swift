@@ -75,6 +75,7 @@ struct MusicCatalogItem: Codable, Identifiable, Hashable, Sendable {
     var libraryWritable = false
     var isExplicit = false
     var albumName: String? = nil
+    var explicitPlayability: Bool? = nil
     var albumTrackCount: Int? = nil
     var resource: MusicResourceID? {
         kind.map { MusicResourceID(service: service, kind: $0, scope: scope, rawValue: spotifyID) }
@@ -106,7 +107,7 @@ struct MusicCatalogItem: Codable, Identifiable, Hashable, Sendable {
 }
 
 /// Row identity preserves repeated playlist tracks and their *original* context position.
-struct MusicCatalogRow: Identifiable, Hashable, Sendable {
+struct MusicCatalogRow: Codable, Identifiable, Hashable, Sendable {
     let id: String
     let item: MusicCatalogItem
     let position: Int?
@@ -118,13 +119,14 @@ struct MusicPage<Item: Sendable>: Sendable {
     let total: Int?
 }
 
-struct MusicProfile: Equatable, Sendable {
+struct MusicProfile: Codable, Equatable, Sendable {
     let accountID: String
+    var premium: Bool? = nil
     let displayName: String
     var avatarURL: URL? = nil
 }
 
-enum MusicLibrarySection: String, CaseIterable, Hashable, Sendable {
+enum MusicLibrarySection: String, Codable, CaseIterable, Hashable, Sendable {
     case dailySongs, playlists, savedTracks, savedAlbums, followedArtists, recent, topTracks, recentlyAdded, recommendations, charts, downloaded
 
     static let library: [Self] = [.savedTracks, .savedAlbums, .followedArtists, .playlists]
@@ -162,7 +164,7 @@ enum MusicLibrarySection: String, CaseIterable, Hashable, Sendable {
     }
 }
 
-enum MusicCatalogQuery: Hashable, Sendable {
+enum MusicCatalogQuery: Codable, Hashable, Sendable {
     case collection(MusicLibrarySection)
     case search(String, MusicCatalogKind)
     case albumTracks(String)
@@ -209,7 +211,7 @@ enum MusicCatalogQuery: Hashable, Sendable {
     }
 }
 
-struct MusicCatalogDetail: Sendable {
+struct MusicCatalogDetail: Codable, Sendable {
     let item: MusicCatalogItem
     let children: MusicCatalogQuery?
     let availability: MusicContentAvailability

@@ -122,6 +122,13 @@ final class SpotifyCatalogClient: SpotifyCatalogProviding {
         http = SpotifyCatalogHTTPClient()
     }
 
+    func roomQueueSnapshot() async throws -> [MusicCatalogItem] {
+        let (data, _) = try await request("me/player/queue")
+        guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let items = root["queue"] as? [[String: Any]] else { throw SpotifyCatalogError.invalidResponse }
+        return items.map { SpotifyCatalogDecoder.item($0, fallbackID: "") }.filter { $0.kind == .track && $0.uri != nil }
+    }
+
     func profile() async throws -> SpotifyProfile {
         let (data, _) = try await request("me")
         return try SpotifyCatalogDecoder.profile(data)

@@ -51,6 +51,14 @@ import Observation
         generation = epoch; isLoading = true; error = nil
         let work = Task { @MainActor [weak self] in
             do {
+                if !force, !more, let self, self.rows.isEmpty,
+                   let cached = await store.cache(for: query)?.read(.home(query), as: CatalogSnapshotCache.Shelf.self),
+                   self.generation == epoch, store.identity == context {
+                    self.rows = cached.rows
+                    self.total = cached.total
+                    self.groups = cached.groups
+                }
+                try Task.checkCancellation()
                 let page = try await store.request(query, next: cursor)
                 try Task.checkCancellation()
                 guard let self, epoch == generation, context == store.identity else { return }
@@ -68,11 +76,15 @@ import Observation
                 // featured shelf must observe rows even without embedded contents.
                 for group in page.groups {
                     let state = store.state(group.query)
-                    if let seed = page.groupPages[group.id] { state.seed(seed, replace: force && !more) }
+                    if let seed = page.groupPages[group.id] {
+                        state.seed(seed, replace: force && !more)
+                        store.disk?.write(CatalogSnapshotCache.Shelf(rows: Array(seed.items.prefix(60)), total: seed.total), key: .home(group.query))
+                    }
                 }
                 var groupIDs = Set(more ? groups.map(\.id) : [])
                 let added = page.groups.filter { groupIDs.insert($0.id).inserted }
                 groups = more ? groups + added : added
+                store.cache(for: query)?.write(CatalogSnapshotCache.Shelf(rows: Array(rows.prefix(60)), groups: Array(groups.prefix(24)), total: total), key: .home(query))
                 loadedAt = Date()
             } catch is CancellationError {
             } catch {
@@ -92,10 +104,25 @@ import Observation
     private(set) var sections: [MusicHomeSection] = []
     @ObservationIgnored let provider: any MusicCatalogProviding
     @ObservationIgnored private let gate = MusicHomeRequestGate()
+    @ObservationIgnored weak var disk: CatalogSnapshotCache?
+    @ObservationIgnored private let publicCache: CatalogSnapshotCache
+
+    fileprivate func cache(for query: MusicHomeQuery) -> CatalogSnapshotCache? {
+        if provider.service == .netease {
+            switch query {
+            case .newAlbums, .mood, .catalog(.collection(.charts)): return publicCache
+            default: break
+            }
+        }
+        return disk
+    }
     @ObservationIgnored private var states: [MusicHomeQuery: MusicHomeSectionState] = [:]
     @ObservationIgnored private var connected = false
     @ObservationIgnored private var browsing = false
-    init(provider: any MusicCatalogProviding) { self.provider = provider }
+    init(provider: any MusicCatalogProviding) {
+        self.provider = provider
+        publicCache = CatalogSnapshotCache(service: provider.service, identity: "public")
+    }
 
     func reset() {
         identity = UUID(); states.values.forEach { $0.cancel() }; states.removeAll()

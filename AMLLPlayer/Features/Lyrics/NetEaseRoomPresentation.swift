@@ -108,8 +108,7 @@ import UserNotifications
         guard UIApplication.shared.applicationState == .active,
               mainWindow?.isKeyWindow == true, let root = mainWindow?.rootViewController else { return false }
         if let account = model.netEaseSession.profile?.id, account != destination.account { return true }
-        guard model.selectedMusicService == .netease,
-              model.netEaseSession.profile?.id == destination.account,
+        guard model.netEaseSession.profile?.id == destination.account,
               let room = model.netEasePlayback.listeningRoom else { return false }
         guard room.id == destination.roomID, room.kind == destination.kind else { return true }
         if let peer = destination.peer, model.netEasePlayback.duetChatPeer?.id != peer { return true }

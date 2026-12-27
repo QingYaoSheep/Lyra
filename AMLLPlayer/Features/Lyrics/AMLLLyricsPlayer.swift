@@ -55,7 +55,7 @@ struct AMLLLyricsPlayer: View {
     private func playerPage(roomSafeTop: CGFloat, tabletSafeBottom: CGFloat,
                             tabletSafeLeft: CGFloat, tabletSafeRight: CGFloat) -> some View {
         GeometryReader { geometry in
-            let room = model.selectedMusicService == .netease ? model.netEasePlayback.listeningRoom : nil
+            let room = model.netEasePlayback.listeningRoom
             let metrics = pageMetrics(size: geometry.size, roomIsActive: room != nil, roomSafeTop: roomSafeTop)
             let roomEdgeStartY = room != nil
                 ? roomSafeTop + NetEaseRoomCapsule.minimumHeight + NetEaseRoomCapsule.safeAreaSpacing * 2

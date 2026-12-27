@@ -347,10 +347,11 @@ struct LyricsQuickSettingsPanel: View {
         case .devices:
             DevicePickerView(model: model).task { await model.loadDevices() }
         case .queue:
-            if model.selectedMusicService == .netease { NetEaseQueueView(model: model) }
+            if model.selectedMusicService == .netease || model.netEasePlayback.isListeningTogether { NetEaseQueueView(model: model) }
             else { AppleMusicQueueView(model: model) }
         case .listeningRoom:
-            NetEaseRoomView(model: model)
+            if model.netEaseSession.currentState.connected { NetEaseRoomView(model: model) }
+            else { NetEaseLoginView(model: model).lyricsQuickSettingsDestination("登录网易云音乐") }
         case .lyricsSearch:
             LyricsSearchView(coordinator: model.lyrics)
         case .appleBackground:
@@ -569,14 +570,7 @@ struct LyricsQuickSettingsPanel: View {
                 if model.selectedMusicService == .netease {
                     controlTiles {
                         routeTile("AirPlay", symbol: "airplayaudio", to: .devices)
-                        routeTile(
-                            "quickSettings.tile.listeningRoom",
-                            accessibilityLabel: model.netEasePlayback.isListeningTogether ? "一起听房间" : "与好友一起听",
-                            symbol: "person.2",
-                            selected: model.netEasePlayback.isListeningTogether,
-                            to: .listeningRoom
-                        )
-                        .accessibilityIdentifier("quickSettingsNetEaseListeningRoom")
+                        roomTile
                         if let snapshot = model.playbackSnapshot {
                             let busy = model.isPerformingAction || !model.netEasePlayback.canEditPersonalQueue
                             routeTile("quickSettings.queue", symbol: "list.bullet", to: .queue)
@@ -594,8 +588,9 @@ struct LyricsQuickSettingsPanel: View {
                         sleepTimerButton
                     }
                 } else if model.selectedMusicService != .spotify, let snapshot = model.playbackSnapshot {
-                    let busy = model.isPerformingAction
+                    let busy = model.isPerformingAction || model.netEasePlayback.isListeningTogether
                     controlTiles {
+                        roomTile
                         routeTile("AirPlay", symbol: "airplayaudio", to: .devices)
                         routeTile("quickSettings.queue", symbol: "list.bullet", to: .queue)
                         appearanceButton("quickSettings.shuffle", symbol: "shuffle", id: "quickSettingsShuffle",
@@ -612,6 +607,7 @@ struct LyricsQuickSettingsPanel: View {
                     }
                 } else {
                     controlTiles {
+                        roomTile
                         routeTile(model.selectedMusicService == .spotify ? "player.devices" : "AirPlay",
                                   symbol: "airplayaudio", to: .devices)
                         sleepTimerButton
@@ -629,6 +625,17 @@ struct LyricsQuickSettingsPanel: View {
                     .padding(.horizontal, 4)
             }
         }
+    }
+
+    private var roomTile: some View {
+        routeTile(
+            "quickSettings.tile.listeningRoom",
+            accessibilityLabel: model.netEasePlayback.isListeningTogether ? "一起听房间" : "与好友一起听",
+            symbol: "person.2",
+            selected: model.netEasePlayback.isListeningTogether,
+            to: .listeningRoom
+        )
+        .accessibilityIdentifier("quickSettingsNetEaseListeningRoom")
     }
 
     @ViewBuilder private var sleepTimerButton: some View {

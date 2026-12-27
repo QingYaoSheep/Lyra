@@ -42,7 +42,7 @@ struct NetEaseConversationView: View {
     private var api: NetEaseMessaging { .init(session: model.netEaseSession) }
     private var trimmedDraft: String { draft.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var available: Bool {
-        guard model.selectedMusicService == .netease, model.netEaseSession.currentState.connected else { return false }
+        guard model.netEaseSession.currentState.connected else { return false }
         guard let duetRoomID else { return true }
         return model.netEasePlayback.listeningRoom?.id == duetRoomID && model.netEasePlayback.duetChatPeer?.id == peer.id
     }

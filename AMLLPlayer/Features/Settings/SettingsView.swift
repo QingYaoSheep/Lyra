@@ -686,7 +686,9 @@ struct MusicStorageView: View {
                 model.netEasePlayback.refreshLockScreenAnimatedArtwork()
             case .roman: try await LyricsRomanizationEngine.shared.clearGeneratedCache()
             case .aiTranslation: try await model.lyrics.clearAITranslationCache()
-            case .images: CatalogImageCache.shared.clear()
+            case .images:
+                for service in MusicServiceID.allCases { CatalogImageCache.shared.purgeDisk(service: service) }
+                CatalogImageCache.shared.clear()
             }
             await refresh()
         } catch {

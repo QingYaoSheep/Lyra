@@ -164,7 +164,7 @@ struct NetEaseSharedSongCard: View {
     @State private var failure: String?
     @State private var busy = false
 
-    private var detail: MusicCatalogDetailState { model.catalog.detail(kind: .track, id: songID) }
+    private var detail: MusicCatalogDetailState { model.netEaseStore.detail(kind: .track, id: songID) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -242,17 +242,21 @@ struct NetEaseSharedSongCard: View {
         }
         .shadow(color: .black.opacity(0.06), radius: 6, y: 2)
         .task(id: songID) {
-            guard model.selectedMusicService == .netease else { return }
-            await detail.load(kind: .track, id: songID, provider: model.catalog.provider)
+            guard model.netEaseSession.currentState.connected else { return }
+            await detail.load(kind: .track, id: songID, provider: model.netEaseStore.provider)
         }
     }
 
     private func play(_ item: MusicCatalogItem) async {
-        guard !busy, model.selectedMusicService == .netease else { return }
+        guard !busy, model.netEaseSession.currentState.connected else { return }
         busy = true
         defer { busy = false }
         failure = nil
-        do { try await model.playCatalog(item) }
+        do {
+            if model.netEasePlayback.isListeningTogether { try await model.netEasePlayback.recommendRoomSong(item) }
+            else if model.selectedMusicService == .netease { try await model.playCatalog(item) }
+            else { failure = "请切换到网易云音乐播放这首分享的歌曲。" }
+        }
         catch is CancellationError {}
         catch { failure = error.localizedDescription }
     }
@@ -266,23 +270,23 @@ struct NetEaseSharedSongDetail: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            CatalogDetailView(model: model, store: model.catalog, kind: .track, spotifyID: songID)
+            CatalogDetailView(model: model, store: model.netEaseStore, kind: .track, spotifyID: songID)
                 .navigationDestination(for: CatalogRoute.self) { route in
                     switch route {
                     case let .detail(kind, id):
-                        CatalogDetailView(model: model, store: model.catalog, kind: kind, spotifyID: id)
+                        CatalogDetailView(model: model, store: model.netEaseStore, kind: kind, spotifyID: id)
                     case let .resource(resource):
-                        CatalogDetailView(model: model, store: model.catalog, kind: resource.kind, spotifyID: resource.rawValue, scope: resource.scope)
+                        CatalogDetailView(model: model, store: model.netEaseStore, kind: resource.kind, spotifyID: resource.rawValue, scope: resource.scope)
                     case let .artistTopSongs(artistName, rows):
                         ArtistTopSongsView(model: model, artistName: artistName, rows: rows)
                     case let .artistAlbums(artistName, query):
-                        ArtistAllAlbumsView(model: model, store: model.catalog, artistName: artistName, query: query)
+                        ArtistAllAlbumsView(model: model, store: model.netEaseStore, artistName: artistName, query: query)
                     case let .home(section):
-                        MusicHomeCollectionView(model: model, home: model.catalog.home, section: section)
+                        MusicHomeCollectionView(model: model, home: model.netEaseStore.home, section: section)
                     case .replay:
-                        MusicReplayView(model: model, home: model.catalog.home)
+                        MusicReplayView(model: model, home: model.netEaseStore.home)
                     case let .collection(section):
-                        CatalogCollectionView(model: model, store: model.catalog, section: section)
+                        CatalogCollectionView(model: model, store: model.netEaseStore, section: section)
                     }
                 }
                 .toolbar {

@@ -48,6 +48,8 @@ final class AppleMusicPlayback: MusicPlaybackProviding {
     private var revision: UInt64 = 0
     private var pendingSeek: (target: Double, trackURI: String, requestedAt: Double)?
     private var knownEntryID: String?
+    private var upNext: [MusicCatalogItem] = []
+    private var appended: [MusicCatalogItem] = []
     private(set) var knownContext: MusicResourceID?
     private var player: SystemMusicPlayer {
         .shared
@@ -81,6 +83,8 @@ final class AppleMusicPlayback: MusicPlaybackProviding {
         previous = nil
         pendingSeek = nil
         systemArtwork.reset()
+        upNext.removeAll()
+        appended.removeAll()
         knownEntryID = nil
         knownContext = nil
     }
@@ -319,7 +323,9 @@ final class AppleMusicPlayback: MusicPlaybackProviding {
         player.queue = queue
         try await player.play()
         guard token == commandGeneration else { throw CancellationError() }
-        knownContext = context ?? item.resource
+        upNext.removeAll()
+        appended.removeAll()
+        knownContext = shuffled ? nil : (context ?? item.resource)
         knownEntryID = player.queue.currentEntry?.id
         sample()
     }
@@ -371,7 +377,9 @@ final class AppleMusicPlayback: MusicPlaybackProviding {
             throw CancellationError()
         }
         mpPlayer.play()
-        knownContext = context ?? item.resource
+        upNext.removeAll()
+        appended.removeAll()
+        knownContext = shuffled ? nil : (context ?? item.resource)
         knownEntryID = mpPlayer.nowPlayingItem.map { String($0.persistentID) }
         sample()
     }
@@ -390,12 +398,15 @@ final class AppleMusicPlayback: MusicPlaybackProviding {
             } else {
                 mpPlayer.append(descriptor)
             }
+            recordInsertion(item, next: next)
             return
         }
         let song = try await resolveSong(resource)
         try Task.checkCancellation()
         guard token == commandGeneration, connection == session.connectionID, enabled else { throw CancellationError() }
         try await player.queue.insert(song, position: next ? .afterCurrentEntry : .tail)
+        guard token == commandGeneration, connection == session.connectionID else { throw CancellationError() }
+        recordInsertion(item, next: next)
     }
 
     private func resolveTrackDescriptor(
@@ -588,6 +599,68 @@ final class AppleMusicPlayback: MusicPlaybackProviding {
         }
     }
 
+    private func recordInsertion(_ item: MusicCatalogItem, next: Bool) {
+        if next { upNext.insert(item, at: 0) } else { appended.append(item) }
+    }
+
+    // SystemMusicPlayer cannot enumerate another application's queue. Only reconstruct
+    // ordered collections started here, with an unambiguous current store ID.
+    func roomQueueSnapshot(current: MusicCatalogItem?) async throws -> [MusicCatalogItem] {
+        let first = upNext, last = appended
+        guard let context = knownContext, [.playlist, .album].contains(context.kind),
+              let current, let id = current.catalogID ?? (current.scope == .catalog ? current.spotifyID : nil)
+        else { return first + last }
+        let ids = try await fetchWebCollectionTrackStoreIDs(resource: context).map(\.storeID)
+        guard context == knownContext, first == upNext, last == appended else { throw RoomPlaybackIssue.changed }
+        guard let index = ids.firstIndex(of: id), index == ids.lastIndex(of: id) else { return first + last }
+        let remaining = ids.dropFirst(index + 1).map { storeID in
+            MusicCatalogItem(spotifyID: storeID, kind: .track, name: "", subtitle: "", artworkURL: nil,
+                             availability: .available, service: .appleMusic, catalogID: storeID)
+        }
+        return first + remaining + last
+    }
+
+    func restorePaused(_ current: MusicCatalogItem, pending: [MusicCatalogItem], position: Double) async throws {
+        let token = commandGeneration, connection = session.connectionID
+        let items = [current] + pending
+        func check() throws {
+            try Task.checkCancellation()
+            guard enabled, token == commandGeneration, connection == session.connectionID else { throw CancellationError() }
+        }
+        try check()
+        if usesMediaPlayer {
+            let ids = items.compactMap {
+                AppleMusicLocalLibraryStore.validStoreID($0.catalogID ?? ($0.scope == .catalog ? $0.spotifyID : nil))
+            }
+            guard ids.count == items.count else { throw RoomPlaybackIssue.unknown }
+            mpPlayer.setQueue(with: MPMusicPlayerStoreQueueDescriptor(storeIDs: ids))
+            try await mpPlayer.prepareToPlay()
+            try check()
+            mpPlayer.pause()
+            mpPlayer.currentPlaybackTime = position
+            knownEntryID = mpPlayer.nowPlayingItem.map { String($0.persistentID) }
+        } else {
+            guard let resource = current.resource else { throw RoomPlaybackIssue.unknown }
+            let song = try await resolveSong(resource)
+            try check()
+            player.queue = MusicKit.MusicPlayer.Queue(for: [song])
+            try await player.prepareToPlay()
+            try check()
+            player.pause()
+            player.playbackTime = position
+            knownEntryID = player.queue.currentEntry?.id
+            appended.removeAll()
+            for item in pending {
+                try check()
+                try await enqueue(item, next: false)
+            }
+        }
+        knownContext = current.resource
+        upNext.removeAll()
+        appended = pending
+        sample()
+    }
+
     private func sample() {
         guard enabled, activeObservation, session.currentState.connected else { return }
         if usesMediaPlayer {
@@ -710,6 +783,8 @@ final class AppleMusicPlayback: MusicPlaybackProviding {
             pendingSeek = nil
         }
         if knownEntryID != entryID {
+            upNext.removeAll()
+            appended.removeAll()
             knownContext = nil; knownEntryID = entryID
         }
         if !playing, let previous, previous.item == item, !previous.isPlaying,

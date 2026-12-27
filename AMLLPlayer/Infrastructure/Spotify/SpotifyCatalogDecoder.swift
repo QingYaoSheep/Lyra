@@ -8,7 +8,7 @@ enum SpotifyCatalogDecoder {
         }
         let images = value["images"] as? [[String: Any]] ?? []
         let avatar = images.compactMap { ($0["url"] as? String).flatMap(URL.init(string:)) }.first { $0.scheme == "https" }
-        return SpotifyProfile(accountID: id, displayName: (value["display_name"] as? String) ?? id, avatarURL: avatar)
+        return SpotifyProfile(accountID: id, premium: (value["product"] as? String).map { $0 == "premium" }, displayName: (value["display_name"] as? String) ?? id, avatarURL: avatar)
     }
 
     static func page(
@@ -101,7 +101,7 @@ enum SpotifyCatalogDecoder {
         return root
     }
 
-    private static func item(
+    static func item(
         _ value: [String: Any], fallbackID: String, local: Bool = false
     ) -> SpotifyCatalogItem {
         let rawID = value["id"] as? String
@@ -134,6 +134,7 @@ enum SpotifyCatalogDecoder {
             } else {
                 nil
             }
+            result.explicitPlayability = value["is_playable"] as? Bool
             result.track = SpotifyTrack(
                 durationMS: max(0, (value["duration_ms"] as? Int) ?? 0), artists: artists, album: album,
                 isrc: (value["external_ids"] as? [String: Any])?["isrc"] as? String

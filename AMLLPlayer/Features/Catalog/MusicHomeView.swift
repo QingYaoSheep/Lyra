@@ -196,10 +196,8 @@ struct CatalogHomeView: View {
             Spacer(minLength: 8)
             MusicLiquidGlassGroup(spacing: 8) {
                 HStack(spacing: 8) {
-                    if model.selectedMusicService == .netease {
-                        NetEaseFriendsButton(model: model)
-                            .musicLiquidGlass(in: Circle(), interactive: true)
-                    }
+                    NetEaseFriendsButton(model: model)
+                        .musicLiquidGlass(in: Circle(), interactive: true)
                     MusicHomeAccountMenu(model: model, profile: store.profile, devices: onOpenDevices)
                         .musicLiquidGlass(in: Circle(), interactive: true)
                 }

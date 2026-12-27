@@ -13,18 +13,18 @@ final class AppModel {
     @ObservationIgnored let netEaseCatalog: NetEaseCatalog
     @ObservationIgnored let netEaseLibrary: NetEaseLibrary
     @ObservationIgnored let netEasePlayback: NetEasePlayback
-    @ObservationIgnored private var netEaseStore: SpotifyCatalogStore
+    @ObservationIgnored private(set) var netEaseStore: SpotifyCatalogStore
     @ObservationIgnored private var netEaseSessionTask: Task<Void, Never>?
     @ObservationIgnored private var netEasePlaybackTask: Task<Void, Never>?
     @ObservationIgnored let appleSession: any MusicSessionProviding
     @ObservationIgnored private let nativeAppleSession: AppleMusicSession?
     @ObservationIgnored private let appleModePreferences: AppleMusicModePreferences
     @ObservationIgnored private var suppressLyricsCredentialsHook = false
-    @ObservationIgnored private let applePlayback: any MusicPlaybackProviding
+    @ObservationIgnored let applePlayback: any MusicPlaybackProviding
     @ObservationIgnored let appleCatalog: any MusicCatalogProviding
     @ObservationIgnored let appleLibrary: any MusicLibraryMutating
     @ObservationIgnored private let musicPreferences: MusicSourcePreferences
-    @ObservationIgnored private var spotifyCatalog: SpotifyCatalogStore
+    @ObservationIgnored private(set) var spotifyCatalog: SpotifyCatalogStore
     @ObservationIgnored private var appleStore: SpotifyCatalogStore
     @ObservationIgnored private var appleSessionTask: Task<Void, Never>?
     @ObservationIgnored private var applePlaybackTask: Task<Void, Never>?
@@ -38,7 +38,7 @@ final class AppModel {
         }
     }
 
-    private var currentPlayback: any MusicPlaybackProviding {
+    var currentPlayback: any MusicPlaybackProviding {
         switch selectedMusicService {
         case .spotify: environment.spotifyPlayback
         case .appleMusic: applePlayback
@@ -251,6 +251,10 @@ final class AppModel {
         case .appleMusic: catalog = appleStore
         case .netease: catalog = self.netEaseStore
         }
+        self.netEasePlayback.bridge.model = self
+        bindSpotifyCache()
+        bindAppleCache()
+        netEaseStore.bindCache(netEaseState.connected ? nSession.profile?.id : nil)
         if sessionState.isAuthenticated {
             spotifyCatalog.activate()
         }
@@ -280,6 +284,7 @@ final class AppModel {
     }
 
     deinit {
+        spotifyCacheExpiry?.cancel()
         sessionTask?.cancel()
         playbackTask?.cancel()
         appleSessionTask?.cancel()
@@ -287,6 +292,34 @@ final class AppModel {
         netEaseSessionTask?.cancel()
         netEasePlaybackTask?.cancel()
         lyricsMetadataTask?.cancel()
+    }
+
+    @ObservationIgnored private var spotifyCacheExpiry: Task<Void, Never>?
+
+    private func bindSpotifyCache() {
+        spotifyCacheExpiry?.cancel()
+        let credential = (environment.spotifySession as? SpotifySessionController)?.cacheIdentity
+        spotifyCatalog.bindSpotifyCredential(credential)
+        guard credential != nil, case let .authenticated(expiry) = environment.spotifySession.currentState else { return }
+        spotifyCacheExpiry = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(max(0, expiry.timeIntervalSinceNow))) } catch { return }
+            guard let self, !Task.isCancelled else { return }
+            if (environment.spotifySession as? SpotifySessionController)?.cacheIdentity == nil {
+                spotifyCatalog.bindSpotifyCredential(nil)
+            }
+        }
+    }
+
+    private func bindAppleCache() {
+        let state = appleMusicState
+        var identity: String?
+        if state.connected, state.webAccountAuthenticated, let token = try? lyrics.apple?.credentials.optionalMediaToken() {
+            identity = CatalogSnapshotCache.fingerprint(token) + (state.storefront ?? "")
+        } else if state.connected, state.mode == .musicKit {
+            // No persistent account identifier is exposed by this provider.
+            identity = state.contextID.uuidString
+        }
+        appleStore.bindCache(identity)
     }
 
     func prepare() {
@@ -309,8 +342,11 @@ final class AppModel {
                 }
                 sessionState = state
                 switch state {
-                case .authenticated: spotifyCatalog.activate()
+                case .authenticated:
+                    bindSpotifyCache()
+                    spotifyCatalog.activate()
                 case .signedOut, .authorizing, .failed:
+                    spotifyCatalog.bindSpotifyCredential(nil)
                     if spotifyCatalog.active {
                         spotifyCatalog.reset()
                     }
@@ -343,12 +379,16 @@ final class AppModel {
         scenePhase = phase
         switch phase {
         case .active:
+            bindSpotifyCache()
             isForeground = true
             lockScreenKeepAlive.stop()
             lyrics.setForeground(true)
             sleepTimer.reconcileOnForeground()
             refreshBackgroundLyricsRuntime()
             currentPlayback.enterForeground()
+            if netEasePlayback.isListeningTogether, selectedMusicService != .netease {
+                Task { try? await netEasePlayback.refreshListeningRoom() }
+            }
             Task { await appleSession.refresh(); await netEaseSession.refresh() }
         case .inactive:
             refreshBackgroundLyricsRuntime()
@@ -432,9 +472,9 @@ final class AppModel {
         )
     }
 
-    private func refreshBackgroundLyricsRuntime() {
+    func refreshBackgroundLyricsRuntime() {
         lockScreenKeepAlive.synchronize(lockScreenKeepAliveContext())
-        let externalBackgroundNeeded = desktopLyricsRunning || lockScreenKeepAlive.isRunning
+        let externalBackgroundNeeded = desktopLyricsRunning || lockScreenKeepAlive.isRunning || netEasePlayback.isListeningTogether
         applePlayback.setBackgroundLyricsEnabled(selectedMusicService == .appleMusic && externalBackgroundNeeded)
         environment.spotifyPlayback.setBackgroundLyricsEnabled(selectedMusicService == .spotify && externalBackgroundNeeded)
         if !isForeground {
@@ -512,6 +552,7 @@ final class AppModel {
         spotifyMetadataClient?.invalidate()
         spotifyMetadataClient = nil
         selectedDeviceID = nil
+        spotifyCatalog.bindCache(nil, purge: true)
         environment.spotifySession.logout()
         sessionState = .signedOut
         if selectedMusicService == .spotify {
@@ -543,9 +584,11 @@ final class AppModel {
         spotifyMetadataClient = nil
         selectedDeviceID = nil
         environment.spotifyPlayback.stop()
+        spotifyCatalog.bindCache(nil, purge: true)
         environment.spotifySession.logout()
         environment = environmentFactory(configuration)
         spotifyCatalog = SpotifyCatalogStore(provider: SpotifyCatalogClient(session: environment.spotifySession))
+        bindSpotifyCache()
         if selectedMusicService == .spotify {
             catalog = spotifyCatalog
         }
@@ -567,6 +610,15 @@ final class AppModel {
         }
     }
 
+    private var roomTransport: any MusicPlaybackProviding {
+        if netEasePlayback.isListeningTogether { return netEasePlayback }
+        return currentPlayback
+    }
+
+    func reportRoomError(_ error: Error) {
+        presentedError = .musicFailure(error.localizedDescription)
+    }
+
     func togglePlayPause() async {
         if pendingLyricsSeek != nil, selectedMusicService == .netease {
             seekActionID = nil; pendingLyricsSeek = nil; frozenSeekPosition = nil; isPerformingAction = false
@@ -575,25 +627,25 @@ final class AppModel {
         }
         await perform(feedback: .selection) {
             if playbackSnapshot?.isPlaying == true {
-                try await currentPlayback.pause()
+                try await roomTransport.pause()
             } else {
-                try await currentPlayback.play()
+                try await roomTransport.play()
             }
         }
     }
 
     func skipNext() async {
-        await perform(feedback: .selection) { try await currentPlayback.skipNext() }
+        await perform(feedback: .selection) { try await roomTransport.skipNext() }
     }
 
     func skipPrevious() async {
-        await perform(feedback: .selection) { try await currentPlayback.skipPrevious() }
+        await perform(feedback: .selection) { try await roomTransport.skipPrevious() }
     }
 
     func pauseForSleepTimer() async {
         guard playbackSnapshot?.isPlaying == true else { return }
         await perform(feedback: isForeground ? .success : nil) {
-            try await currentPlayback.pause()
+            try await roomTransport.pause()
         }
     }
 
@@ -612,7 +664,7 @@ final class AppModel {
             let revision = lyricsSeekRevision
             confirmedLyricSeekLine = lyricLineID.map { (revision, $0) }
             await perform {
-                do { try await currentPlayback.seek(to: position) }
+                do { try await roomTransport.seek(to: position) }
                 catch {
                     if epoch == sourceGeneration, revision == lyricsSeekRevision {
                         lyricsSeekPosition = nil
@@ -690,6 +742,10 @@ final class AppModel {
         isPerformingAction = true
         defer { isPerformingAction = false }
         let epoch = catalog.identity
+        if netEasePlayback.isListeningTogether, selectedMusicService != .netease {
+            try await netEasePlayback.recommendRoomSong(item)
+            return
+        }
         if selectedMusicService == .netease {
             guard netEaseSession.currentState.connected else { throw NetEaseError.expired }
             guard item.service == .netease else { throw MusicCatalogError.unavailable }
@@ -743,13 +799,27 @@ final class AppModel {
 
     func selectMusicService(_ service: MusicServiceID) {
         guard service != selectedMusicService else { return }
+        if netEasePlayback.isListeningTogether {
+            Task {
+                do { try await netEasePlayback.changeRoomSource(to: service) }
+                catch is CancellationError {} catch { reportRoomError(error) }
+            }
+            return
+        }
+        guard !netEasePlayback.roomBusy else { reportRoomError(NetEaseRoomError.roomChanged); return }
+        netEasePlayback.bridge.invalidate()
+        activateSource(service)
+    }
+
+    func activateSource(_ service: MusicServiceID) {
+        guard service != selectedMusicService else { return }
         AppHaptics.shared.play(.selection)
         desktopLyrics.stop()
         setDesktopLyricsRunning(false)
         lockScreenKeepAlive.stop()
         sourceGeneration = UUID()
         currentPlayback.enterBackground()
-        if selectedMusicService == .netease { netEasePlayback.deselect() }
+        if selectedMusicService == .netease { netEasePlayback.deselect(keepingRoom: netEasePlayback.isListeningTogether) }
         if selectedMusicService == .appleMusic {
             applePlayback.stop()
         }
@@ -757,6 +827,7 @@ final class AppModel {
         clearPlayback()
         selectedMusicService = service
         musicPreferences.selected = service
+        refreshBackgroundLyricsRuntime()
         switch service {
         case .spotify: catalog = spotifyCatalog
         case .appleMusic: catalog = appleStore
@@ -830,6 +901,7 @@ final class AppModel {
         suppressLyricsCredentialsHook = true
         defer { suppressLyricsCredentialsHook = false }
         try appleProvider.credentials.saveMedia("")
+        appleStore.bindCache(nil, purge: true)
         lyrics.credentialsChanged()
         await refreshAppleMusic()
     }
@@ -843,6 +915,7 @@ final class AppModel {
     }
 
     func disconnectAppleMusic() {
+        appleStore.bindCache(nil, purge: true)
         applePlayback.stop()
         appleSession.disconnect()
         appleMusicState = appleSession.currentState
@@ -854,22 +927,24 @@ final class AppModel {
 
     func setShuffle(_ enabled: Bool, feedback: AppHaptics.Event? = .selection) async {
         await perform(feedback: playbackSnapshot?.shuffleEnabled != enabled ? feedback : nil) {
+            guard !netEasePlayback.isListeningTogether else { throw NetEaseRoomError.controlsUnavailable }
             try await currentPlayback.setShuffle(enabled)
         }
     }
 
     func setRepeat(_ mode: MusicRepeatMode, feedback: AppHaptics.Event? = .selection) async {
         await perform(feedback: playbackSnapshot?.repeatMode != mode ? feedback : nil) {
+            guard !netEasePlayback.isListeningTogether else { throw NetEaseRoomError.controlsUnavailable }
             try await currentPlayback.setRepeat(mode)
         }
     }
 
     func enqueue(_ item: MusicCatalogItem, next: Bool) async {
         await perform {
-            let roomHandlesFeedback = selectedMusicService == .netease && netEasePlayback.isListeningTogether
+            if netEasePlayback.isListeningTogether { try await netEasePlayback.recommendRoomSong(item); return }
             let epoch = sourceGeneration
             try await currentPlayback.enqueue(item, next: next)
-            if !roomHandlesFeedback, !Task.isCancelled, epoch == sourceGeneration {
+            if !Task.isCancelled, epoch == sourceGeneration {
                 AppHaptics.shared.play(.success)
             }
         }
@@ -890,6 +965,7 @@ final class AppModel {
     }
 
     func disconnectNetEase() {
+        netEaseStore.bindCache(nil, purge: true)
         netEasePlayback.clearAccount()
         netEaseSession.disconnect()
         netEaseState = netEaseSession.currentState
@@ -916,8 +992,9 @@ final class AppModel {
             for await state in netEaseSession.connectionStates {
                 guard !Task.isCancelled else { return }
                 let changed = state.contextID != netEaseState.contextID || state.connected != netEaseState.connected
+                netEaseStore.bindCache(state.connected ? netEaseSession.profile?.id : nil)
                 netEaseState = state
-                if changed {
+                if changed || (state.connected && !netEasePlayback.hasCurrentAccount) {
                     netEaseStore.reset()
                     netEasePlayback.accountChanged()
                     if selectedMusicService == .netease { clearPlayback() }
@@ -1060,6 +1137,7 @@ final class AppModel {
                     || appleMusicState.webAccountAuthenticated != state.webAccountAuthenticated
                     || modeChanged
                 appleMusicState = state
+                bindAppleCache()
                 if changed {
                     appleStore.reset()
                 }
@@ -1143,6 +1221,7 @@ final class AppModel {
     }
 
     private func mapped(_ error: Error) -> SpotifyServiceError {
-        error as? SpotifyServiceError ?? (selectedMusicService != .spotify ? .musicFailure(error.localizedDescription) : .transport)
+        if error is RoomPlaybackIssue { return .musicFailure(error.localizedDescription) }
+        return error as? SpotifyServiceError ?? (selectedMusicService != .spotify ? .musicFailure(error.localizedDescription) : .transport)
     }
 }

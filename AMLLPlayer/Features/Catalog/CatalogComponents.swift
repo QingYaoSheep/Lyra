@@ -58,14 +58,57 @@ final class CatalogImageCache {
     private var tasks: [URL: Task<Data?, Never>] = [:]
     private var subscribers: [URL: Set<UUID>] = [:]
 
+    private var sessions: [MusicServiceID: URLSession] = [:]
+    private var generations: [MusicServiceID: UUID] = [:]
+    private let transient = URLSession(configuration: .ephemeral)
     private init() {}
+
+    static func owner(_ url: URL) -> MusicServiceID? {
+        guard let host = url.host?.lowercased() else { return nil }
+        if host.hasSuffix(".music.126.net") { return .netease }
+        if host.hasSuffix(".mzstatic.com") { return .appleMusic }
+        if host.hasSuffix(".scdn.co") || host.hasSuffix(".spotifycdn.com") { return .spotify }
+        return nil
+    }
+
+    private func session(for service: MusicServiceID?) -> URLSession {
+        guard let service else { return transient }
+        if let session = sessions[service] { return session }
+        let configuration = URLSessionConfiguration.default
+        configuration.urlCache = URLCache(memoryCapacity: 2_000_000, diskCapacity: 24_000_000,
+                                          diskPath: "LyraArtwork-" + service.rawValue)
+        configuration.httpCookieStorage = nil
+        configuration.urlCredentialStorage = nil
+        let session = URLSession(configuration: configuration)
+        sessions[service] = session
+        return session
+    }
+
+    func purgeDisk(service: MusicServiceID) {
+        generations[service] = UUID()
+        for url in Array(tasks.keys) where Self.owner(url) == service {
+            tasks.removeValue(forKey: url)?.cancel()
+            subscribers.removeValue(forKey: url)
+        }
+        let client = session(for: service)
+        client.invalidateAndCancel()
+        client.configuration.urlCache?.removeAllCachedResponses()
+        sessions.removeValue(forKey: service)
+        for key in order where key.hasPrefix(service.rawValue + ":") {
+            byteCount -= costs.removeValue(forKey: key) ?? 0
+            cache.removeValue(forKey: key)
+        }
+        order.removeAll { $0.hasPrefix(service.rawValue + ":") }
+    }
 
     private(set) var byteCount = 0
     func clear() { cache.removeAll(); costs.removeAll(); order.removeAll(); byteCount = 0 }
     func image(_ url: URL, pixels: Int = 600) async -> UIImage? {
         guard url.isFileURL || url.scheme == "https" else { return nil }
+        let owner = Self.owner(url)
+        let lease = owner.flatMap { generations[$0] }
         let edge = min(1400, max(64, ((pixels + 63) / 64) * 64))
-        let key = url.absoluteString + ":" + String(edge)
+        let key = (owner?.rawValue ?? "other") + ":" + url.absoluteString + ":" + String(edge)
         if let image = cache[key] {
             order.removeAll { $0 == key }; order.append(key)
             return image
@@ -76,7 +119,8 @@ final class CatalogImageCache {
         if let existing = tasks[url] {
             task = existing
         } else {
-            task = Task {
+            let session = session(for: owner)
+            task = Task { [session] in
                 if url.isFileURL {
                     return await Task.detached(priority: .utility) { () -> Data? in
                         guard let values = try? url.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey]),
@@ -88,7 +132,7 @@ final class CatalogImageCache {
                 var request = URLRequest(url: url)
                 request.timeoutInterval = 15
                 do {
-                    let (data, response) = try await URLSession.shared.data(for: request)
+                    let (data, response) = try await session.data(for: request)
                     guard let http = response as? HTTPURLResponse, (200 ..< 300).contains(http.statusCode),
                           data.count <= 5 * 1024 * 1024 else { return nil }
                     return data
@@ -102,7 +146,7 @@ final class CatalogImageCache {
             Task { @MainActor in self.release(url, id: id) }
         }
         defer { release(url, id: id) }
-        guard !Task.isCancelled, let data else { return nil }
+        guard lease == owner.flatMap({ generations[$0] }), !Task.isCancelled, let data else { return nil }
         let thumbnail = await Task.detached(priority: .utility) { () -> UIImage? in
             guard let source = CGImageSourceCreateWithData(data as CFData, nil),
                   let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, [
@@ -113,7 +157,7 @@ final class CatalogImageCache {
                   ] as CFDictionary) else { return nil }
             return UIImage(cgImage: cg)
         }.value
-        guard !Task.isCancelled, let thumbnail else { return nil }
+        guard lease == owner.flatMap({ generations[$0] }), !Task.isCancelled, let thumbnail else { return nil }
         let cost = thumbnail.cgImage.map { $0.bytesPerRow * $0.height } ?? Int(thumbnail.size.width * thumbnail.size.height * 4)
         byteCount -= costs[key] ?? 0
         cache[key] = thumbnail; costs[key] = cost; byteCount += cost

@@ -63,6 +63,34 @@ final class AppleMusicIntegrationTests: XCTestCase {
         XCTAssertEqual(try AppleMusicCatalogDecoder.page(data, query: .collection(.charts), url: url).items.first?.item.name, "Chart")
     }
 
+    func testUnapprovedRoomSourcesCannotStartPlaybackOrSilentlySwitchAccounts() throws {
+        let suite = "room-sources-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let preferences = MusicSourcePreferences(defaults: defaults)
+        for mode in [AppleMusicConnectionMode.webAlternative, .musicKit] {
+            let apple = MusicTestPlayback(), spotify = MusicTestPlayback()
+            let session = MusicTestSession()
+            session.currentState.mode = mode
+            let model = AppModel(environment: .init(configuration: .preview, diagnostics: DiagnosticsStore(),
+                                                    spotifySession: MusicTestSpotifySession(), spotifyPlayback: spotify),
+                                 catalogProvider: MusicTestCatalog(service: .spotify),
+                                 lyrics: .init(providers: [], cache: MemoryLyricsCache()), appleSession: session,
+                                 applePlayback: apple, appleCatalog: MusicTestCatalog(service: .appleMusic),
+                                 musicPreferences: preferences)
+            let bridge = model.netEasePlayback.bridge
+            XCTAssertNoThrow(try bridge.authorize(.netease))
+            for service in [MusicServiceID.spotify, .appleMusic] where !bridge.approved(service) {
+                XCTAssertThrowsError(try bridge.authorize(service)) { error in
+                    XCTAssertEqual(error as? RoomPlaybackIssue, .permission)
+                }
+            }
+            XCTAssertEqual(preferences.selected, .spotify)
+            XCTAssertTrue(spotify.commands.isEmpty)
+            XCTAssertTrue(apple.commands.isEmpty)
+        }
+    }
+
     func testUpgradeDefaultsSpotifyAndSourceSwitchIssuesNoPlaybackCommands() async {
         let defaults = UserDefaults(suiteName: "music-test-" + UUID().uuidString)!
         let preferences = MusicSourcePreferences(defaults: defaults)

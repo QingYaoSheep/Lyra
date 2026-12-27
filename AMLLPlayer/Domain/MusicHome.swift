@@ -1,25 +1,25 @@
 import Foundation
 
-enum MusicHomeQuery: Hashable, Sendable {
+enum MusicHomeQuery: Codable, Hashable, Sendable {
     case catalog(MusicCatalogQuery)
     case recommendations, recommendation(String)
     case personalStation, liveStations, replay, newAlbums, mood(String), recentTracks
     case replayView(String, String)
 }
 
-struct MusicHomeSection: Identifiable, Hashable, Sendable {
+struct MusicHomeSection: Codable, Identifiable, Hashable, Sendable {
     let id: String
     let title: String
     var subtitle: String?
     let query: MusicHomeQuery
 }
 
-struct MusicReplaySummary: Hashable, Sendable {
+struct MusicReplaySummary: Codable, Hashable, Sendable {
     let year: String
     let sections: [MusicReplaySection]
 }
 
-struct MusicReplaySection: Identifiable, Hashable, Sendable {
+struct MusicReplaySection: Codable, Identifiable, Hashable, Sendable {
     let id: String
     let title: String
     let items: [MusicCatalogRow]

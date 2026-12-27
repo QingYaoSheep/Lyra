@@ -14,6 +14,7 @@ final class MusicCatalogPageState {
     @ObservationIgnored private var generation = UUID()
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var visited = Set<URL>()
+    @ObservationIgnored fileprivate weak var disk: CatalogSnapshotCache?
 
     func cancel() {
         generation = UUID()
@@ -46,6 +47,13 @@ final class MusicCatalogPageState {
         error = nil
         let work = Task { [weak self] in
             do {
+                if !more, !force, let self, self.rows.isEmpty,
+                   let saved = await self.disk?.read(.page(query), as: CatalogSnapshotCache.Shelf.self),
+                   self.generation == epoch {
+                    self.rows = saved.rows
+                    self.total = saved.total
+                }
+                try Task.checkCancellation()
                 let page = try await provider.page(query, next: cursor)
                 try Task.checkCancellation()
                 guard let self, generation == epoch else { return }
@@ -62,6 +70,7 @@ final class MusicCatalogPageState {
                     scrollAnchor = nil
                 }
                 total = page.total
+                disk?.write(CatalogSnapshotCache.Shelf(rows: Array(rows.prefix(300)), total: total), key: .page(query))
                 next = page.next.flatMap { self.visited.contains($0) ? nil : $0 }
                 loadedAt = Date()
             } catch is CancellationError {
@@ -86,6 +95,8 @@ final class MusicCatalogPageState {
 @Observable
 final class MusicCatalogDetailState {
     private(set) var value: SpotifyCatalogDetail?
+    @ObservationIgnored fileprivate weak var disk: CatalogSnapshotCache?
+    private var restored = false
     private(set) var error: SpotifyCatalogError?
     private(set) var isLoading = false
     @ObservationIgnored private var generation = UUID()
@@ -101,17 +112,25 @@ final class MusicCatalogDetailState {
         if force {
             cancel()
         }
-        guard !isLoading, force || value == nil else { return }
+        guard !isLoading, force || value == nil || restored else { return }
         let epoch = UUID()
         generation = epoch
         isLoading = true
         error = nil
         let work = Task { [weak self] in
             do {
-                let detail = try await provider.detail(resource: .init(service: provider.service, kind: kind, scope: scope, rawValue: id))
+                let resource = MusicResourceID(service: provider.service, kind: kind, scope: scope, rawValue: id)
+                if !force, let self, let saved = await self.disk?.read(.detail(resource), as: MusicCatalogDetail.self), self.generation == epoch {
+                    self.value = saved
+                    self.restored = true
+                }
+                try Task.checkCancellation()
+                let detail = try await provider.detail(resource: resource)
                 try Task.checkCancellation()
                 guard let self, generation == epoch else { return }
                 value = detail
+                restored = false
+                disk?.write(detail, key: .detail(resource))
             } catch is CancellationError {
             } catch {
                 guard let self, generation == epoch else { return }
@@ -146,31 +165,89 @@ final class MusicCatalogStore {
     @ObservationIgnored private var details: [String: MusicCatalogDetailState] = [:]
     @ObservationIgnored private var detailResources: [String: MusicResourceID] = [:]
     @ObservationIgnored private let historyDefaults: UserDefaults
+    @ObservationIgnored private let snapshotRoot: URL
     @ObservationIgnored private var searchRequests = Set<MusicCatalogQuery>()
     @ObservationIgnored private var profileTask: Task<Void, Never>?
 
-    init(provider: any SpotifyCatalogProviding, defaults: UserDefaults = .standard) {
+    init(provider: any SpotifyCatalogProviding, defaults: UserDefaults = .standard, snapshotRoot: URL = .cachesDirectory) {
+        self.snapshotRoot = snapshotRoot
         self.provider = provider
         home = MusicHomeStore(provider: provider)
         historyDefaults = defaults
         searchHistory = defaults.stringArray(forKey: "music.search.history." + provider.service.rawValue) ?? []
     }
 
+    @ObservationIgnored private var disk: CatalogSnapshotCache?
+    private(set) var accountEpoch = UUID()
+    @ObservationIgnored private var managed = false
+    @ObservationIgnored private var restoredProfile = false
+    private var historyKey: String {
+        disk?.historyKey ?? ((managed ? "music.search.guest." : "music.search.history.") + provider.service.rawValue)
+    }
+
+    @ObservationIgnored private var spotifyCredential: String?
+    private var spotifyLinkKey: String { "music.cache.spotify.link.v1" }
+
+    // A valid credential may reopen its last verified profile. A new credential
+    // must resolve /me before looking at the previous account's files.
+    func bindSpotifyCredential(_ credential: String?) {
+        spotifyCredential = credential
+        let link = historyDefaults.stringArray(forKey: spotifyLinkKey)
+        guard let credential, let link, link.count == 2, link[0] == credential else {
+            bindCache(nil)
+            return
+        }
+        bindCache(link[1])
+    }
+
+    func bindCache(_ identity: String?, purge: Bool = false) {
+        let service = provider.service
+        let cache = identity.map { CatalogSnapshotCache(service: service, identity: $0, root: snapshotRoot) }
+        if managed, !purge, cache?.historyKey == disk?.historyKey { return }
+        let lastKey = "music.cache.owner." + service.rawValue
+        let previous = historyDefaults.string(forKey: lastKey)
+        let changedOwner = previous != nil && cache != nil && previous != cache?.historyKey
+        accountEpoch = UUID()
+        managed = true
+        if purge, service == .spotify {
+            spotifyCredential = nil
+            historyDefaults.removeObject(forKey: spotifyLinkKey)
+        }
+        if purge || changedOwner {
+            historyDefaults.removeObject(forKey: "music.search.history." + service.rawValue)
+            if let previous { historyDefaults.removeObject(forKey: previous) }
+            historyDefaults.removeObject(forKey: lastKey)
+            (disk ?? CatalogSnapshotCache(service: service, identity: "cleanup", root: snapshotRoot)).invalidate(purge: true)
+            if snapshotRoot == URL.cachesDirectory { CatalogImageCache.shared.purgeDisk(service: service) }
+        } else {
+            disk?.invalidate(purge: false)
+        }
+        disk = cache
+        home.disk = cache
+        if let cache { historyDefaults.set(cache.historyKey, forKey: lastKey) }
+        searchHistory = cache == nil ? [] : historyDefaults.stringArray(forKey: historyKey) ?? []
+        if profileTask != nil || profile != nil || !pages.isEmpty || !home.sections.isEmpty || !details.isEmpty {
+            let wasActive = active
+            reset()
+            active = wasActive
+        }
+    }
+
     func rememberSearch(_ term: String) {
         let term = term.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !term.isEmpty else { return }
         searchHistory = Array(([term] + searchHistory.filter { $0 != term }).prefix(20))
-        historyDefaults.set(searchHistory, forKey: "music.search.history." + provider.service.rawValue)
+        if !managed || disk != nil { historyDefaults.set(searchHistory, forKey: historyKey) }
     }
 
     func removeSearch(_ term: String) {
         searchHistory.removeAll { $0 == term }
-        historyDefaults.set(searchHistory, forKey: "music.search.history." + provider.service.rawValue)
+        if !managed || disk != nil { historyDefaults.set(searchHistory, forKey: historyKey) }
     }
 
     func clearSearchHistory() {
         searchHistory.removeAll()
-        historyDefaults.removeObject(forKey: "music.search.history." + provider.service.rawValue)
+        historyDefaults.removeObject(forKey: historyKey)
     }
 
     /// Each group owns a page state: one failure never erases sibling results.
@@ -210,6 +287,7 @@ final class MusicCatalogStore {
         details.removeAll()
         detailResources.removeAll()
         profile = nil
+        restoredProfile = false
         profileError = nil
         searchText = ""
         searchKind = .track
@@ -225,6 +303,10 @@ final class MusicCatalogStore {
             return existing
         }
         let state = MusicCatalogPageState()
+        switch query {
+        case .search, .librarySearch: break
+        default: state.disk = disk
+        }
         pages[query] = state
         return state
     }
@@ -235,6 +317,7 @@ final class MusicCatalogStore {
             return state
         }
         let state = MusicCatalogDetailState()
+        state.disk = disk
         details[key] = state
         detailResources[key] = .init(service: provider.service, kind: kind, scope: scope, rawValue: id)
         return state
@@ -260,7 +343,7 @@ final class MusicCatalogStore {
     }
 
     func loadProfile(force: Bool = false) async {
-        guard active, force || profile == nil else { return }
+        guard active, force || profile == nil || restoredProfile else { return }
         if let profileTask, !force {
             await profileTask.value; return
         }
@@ -269,14 +352,25 @@ final class MusicCatalogStore {
         let work = Task { [weak self] in
             guard let self else { return }
             do {
+                if !force, profile == nil, let saved = await disk?.read(.profile, as: MusicProfile.self), identity == epoch {
+                    profile = saved
+                    restoredProfile = true
+                }
+                try Task.checkCancellation()
                 let value = try await provider.profile()
                 try Task.checkCancellation()
                 guard identity == epoch else { return }
-                if let old = profile, old.accountID != value.accountID {
-                    reset()
+                if let credential = spotifyCredential, provider.service == .spotify {
+                    let account = CatalogSnapshotCache.fingerprint(value.accountID)
+                    historyDefaults.set([credential, account], forKey: spotifyLinkKey)
+                    bindCache(account)
+                } else if provider.service != .appleMusic, let old = profile, old.accountID != value.accountID {
+                    if managed { bindCache(nil, purge: true) } else { reset() }
                     activate()
                 }
                 profile = value
+                restoredProfile = false
+                disk?.write(value, key: .profile)
                 profileError = nil
             } catch is CancellationError {
             } catch {

@@ -70,7 +70,7 @@ struct NetEaseRoomView: View {
                 openChat(room)
             }
             await activity.refreshAuthorization()
-            if playback.listeningRoom == nil { await perform { try await playback.refreshListeningRoom() } }
+            if playback.listeningRoom == nil, playback.bridge.approved(model.selectedMusicService) { await perform { try await playback.refreshListeningRoom() } }
         }
         .onChange(of: playback.listeningRoom?.id) {
             if case .groupChat = roomPage { roomPage = nil }
@@ -160,6 +160,22 @@ struct NetEaseRoomView: View {
 
     private var roomContent: some View {
         List {
+            if model.selectedMusicService != .netease {
+                Section {
+                    LabeledContent("本机播放", value: model.selectedMusicService.title)
+                    if !playback.bridge.approved(model.selectedMusicService) {
+                        Text(RoomPlaybackIssue.permission.localizedDescription).foregroundStyle(.secondary)
+                        Button("改用网易云音乐") {
+                            run("正在切换…") {
+                                if model.playbackSnapshot?.isPlaying == true { try await playback.bridge.pause() }
+                                model.selectMusicService(.netease)
+                            }
+                        }
+                    } else if model.selectedMusicService == .appleMusic {
+                        Text("退房后恢复当前歌曲和 Lyra 能读取的待播曲目。").foregroundStyle(.secondary)
+                    }
+                }
+            }
             if let room = playback.listeningRoom { activeRoom(room) }
             else {
                 Section("创建房间") {
@@ -245,7 +261,7 @@ struct NetEaseRoomView: View {
             }
             if let pendingOperation, pendingInvite == nil { ProgressView(pendingOperation) }
         }
-        if let track = playback.currentEntry?.item {
+        if let track = playback.bridge.external ? playback.externalRoomTrack : playback.currentEntry?.item {
             Section("正在一起听") {
                 HStack(spacing: 12) {
                     CatalogArtwork(url: track.artworkURL, size: 48).accessibilityHidden(true)

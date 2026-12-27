@@ -160,6 +160,14 @@ final class NetEaseRoomActivity {
         let old = previousQueue
         previousQueue = snapshot.tracks
         guard let old else { return }
+        if snapshot.kind == .duet, old.count > snapshot.tracks.count {
+            let remaining = Set(snapshot.tracks.map(\.id))
+            let removed = old.filter { !remaining.contains($0.id) }
+            if !removed.isEmpty {
+                publish(.init(text: String(localized: "房间队列已移除 \(removed.count) 首歌曲"),
+                              symbol: "minus.circle", destination: room))
+            }
+        }
         let additions = addedTracks(from: old, to: snapshot.tracks, now: now)
         for group in Dictionary(grouping: additions, by: { $0.recommenderID ?? "" }).values
             .sorted(by: { ($0.first?.recommenderID ?? "") < ($1.first?.recommenderID ?? "") }) {
@@ -206,9 +214,16 @@ final class NetEaseRoomActivity {
         }
     }
 
-    func addedLocally(_ item: MusicCatalogItem, now: TimeInterval, alreadyQueued: Bool) {
+    func confirmedRemoval(_ snapshot: NetEaseListeningRoom, title: String, reason: String) {
+        guard let room, snapshot.id == room.roomID, snapshot.kind == room.kind, snapshot.hasQueue else { return }
+        previousQueue = snapshot.tracks
+        status("已移除《\(title)》。\(reason)", symbol: "minus.circle")
+    }
+
+    func addedLocally(_ item: MusicCatalogItem, now: TimeInterval, alreadyQueued: Bool, announce: Bool = true) {
         guard let room else { return }
         if !alreadyQueued { localAdds[item.spotifyID, default: []].append(now + 120) }
+        guard announce else { return }
         let text = alreadyQueued ? String(localized: "《\(item.name)》已在房间队列中") : String(localized: "你添加了《\(item.name)》")
         publish(.init(text: text, symbol: "checkmark.circle", destination: room,
                       feedback: alreadyQueued ? .selection : .success),
@@ -218,6 +233,11 @@ final class NetEaseRoomActivity {
     func end(text: String) {
         reset()
         publish(.init(text: text, symbol: "headphones", destination: nil))
+    }
+
+    func synchronizationPaused(reason: String) {
+        guard let room else { return }
+        publish(.init(text: "同步暂停。\(reason)", symbol: "pause.circle", destination: room), system: false)
     }
 
     func status(_ text: String, symbol: String) {
