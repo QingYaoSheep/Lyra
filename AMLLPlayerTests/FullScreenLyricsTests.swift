@@ -247,13 +247,13 @@ final class FullScreenLyricsTests: XCTestCase {
         let lines: [LyricLine] = [
             .init(id: "intro", text: "Ooh", start: 0.5, end: 1.8, words: [
                 .init(text: "Ooh", start: 0.5, end: 1.8)
-            ], precision: .word, isBackground: true, ttmlParagraph: 0, ttmlVoice: 1),
+            ], isBackground: true, precision: .word, ttmlParagraph: 0, ttmlVoice: 1),
             .init(id: "lead", text: "Hello", start: 2.0, end: 4.0, words: [
                 .init(text: "Hello", start: 2.0, end: 4.0)
             ], precision: .word, ttmlParagraph: 1),
             .init(id: "solo-bg", text: "echo", start: 4.2, end: 5.5, words: [
                 .init(text: "echo", start: 4.2, end: 5.5)
-            ], precision: .word, isBackground: true, ttmlParagraph: 2, ttmlVoice: 1)
+            ], isBackground: true, precision: .word, ttmlParagraph: 2, ttmlVoice: 1)
         ]
         XCTAssertEqual(FullScreenWord.segment(lines[0]).map(\.text), ["Ooh"])
         XCTAssertEqual(FullScreenWord.segment(lines[2]).map(\.text), ["echo"])
