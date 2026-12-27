@@ -1864,6 +1864,7 @@ final class AMLLNativeRow: UIView {
     }()
     private let hidesInlineRomanization: Bool
     private let isRomanization: Bool
+    private let fullScreenPresentation: Bool
     private var words: [WordPiece] = []
     private var characters: [CharacterPiece] = []
     private final class EmphasisWord {
@@ -1936,12 +1937,14 @@ final class AMLLNativeRow: UIView {
 
     init(line: LyricLine, layout: AMLLCoreTextLayout, scale: CGFloat,
          hideRomanization: Bool = false, isRomanization: Bool = false,
+         fullScreenPresentation: Bool = false,
          prepared: AMLLPreparedRowImages? = nil, initialBlurMaximum: Double? = nil,
          auxiliaryFade: LyricsAuxiliaryFade? = nil, awaitsBlurSource: Bool = false, blurStarter: LyricsAuxiliaryBlurStarter? = nil) {
         self.line = line; textLayout = layout
         self.auxiliaryFade = auxiliaryFade
         hidesInlineRomanization = hideRomanization
         self.isRomanization = isRomanization
+        self.fullScreenPresentation = fullScreenPresentation
         let sortedFragments = layout.fragments.sorted { $0.range.location < $1.range.location }
         var group = -1
         var previousY: CGFloat?
@@ -2698,7 +2701,7 @@ final class AMLLNativeRow: UIView {
         // The parent still owns visibility, including Hide Played Lines.
         let bodyOpacity = wordHighlight && row.blossomInk != nil ? 1
             : (sourceFill ? min(1, row.opacity / 0.85) : row.opacity)
-        alpha = bodyOpacity * (line.isBackground && blossom == nil ? 0.4 : 1)
+        alpha = bodyOpacity * (line.isBackground && blossom == nil && !fullScreenPresentation ? 0.4 : 1)
         let annotationWeight = Float(sourceFill || (wordHighlight && row.blossomInk != nil)
             ? row.opacity / max(0.0001, bodyOpacity) : 1)
         ruby.opacity = sharpWeight * annotationWeight

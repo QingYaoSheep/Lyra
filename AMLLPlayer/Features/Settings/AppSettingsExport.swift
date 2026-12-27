@@ -64,6 +64,14 @@ struct AppSettingsExport: Codable {
         self.pronunciationOverrides = pronunciationOverrides
     }
 
+    static func decode(from data: Data) throws -> AppSettingsExport {
+        guard !data.isEmpty else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        let normalized = data.starts(with: [0xEF, 0xBB, 0xBF]) ? Data(data.dropFirst(3)) : data
+        return try JSONDecoder().decode(AppSettingsExport.self, from: normalized)
+    }
+
     func encoded() throws -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -108,7 +116,6 @@ struct AppSettingsExport: Codable {
         if let lyricsKeepScreenAwake {
             model.lyricsKeepScreenAwake = lyricsKeepScreenAwake
         }
-        model.selectMusicService(music.source)
         if let clientID = music.spotifyClientID.flatMap(SpotifyClientIDStore.normalized),
            clientID != model.environment.configuration.spotifyClientID {
             try model.configureSpotify(clientID: clientID)
@@ -125,6 +132,7 @@ struct AppSettingsExport: Codable {
         try model.lyrics.restoreSelections(trackLyrics)
         let overridesData = try JSONEncoder().encode(pronunciationOverrides)
         try await LyricsRomanizationEngine.shared.importOverrides(overridesData)
+        model.selectMusicService(music.source, resetBrowser: false)
     }
 }
 

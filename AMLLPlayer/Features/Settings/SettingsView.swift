@@ -1,5 +1,111 @@
 import SwiftUI
+import UIKit
 import UniformTypeIdentifiers
+
+private enum SettingsTransferAlert: Identifiable {
+    case exportError(String)
+    case importError(String)
+    case importSuccess
+
+    var id: String {
+        switch self {
+        case let .exportError(msg): "export:\(msg)"
+        case let .importError(msg): "import:\(msg)"
+        case .importSuccess: "success"
+        }
+    }
+
+    var title: LocalizedStringKey {
+        switch self {
+        case .exportError: "无法导出设置"
+        case .importError: "无法导入设置"
+        case .importSuccess: "settings.importSuccessTitle"
+        }
+    }
+}
+
+private struct SettingsImportDocumentPickerHost: UIViewControllerRepresentable {
+    @Binding var isPresented: Bool
+    var onPick: @MainActor (URL) -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(isPresented: $isPresented, onPick: onPick)
+    }
+
+    func makeUIViewController(context _: Context) -> UIViewController {
+        let controller = UIViewController()
+        controller.view.isHidden = true
+        controller.view.isUserInteractionEnabled = false
+        controller.view.backgroundColor = .clear
+        return controller
+    }
+
+    func updateUIViewController(_ uiViewController: UIViewController, context: Context) {
+        let coordinator = context.coordinator
+        coordinator.isPresented = $isPresented
+        coordinator.onPick = onPick
+        guard isPresented, coordinator.activePicker == nil else { return }
+        Task { @MainActor [weak uiViewController, weak coordinator] in
+            guard let uiViewController, let coordinator,
+                  coordinator.isPresented.wrappedValue,
+                  coordinator.activePicker == nil else { return }
+            var presenter = uiViewController.view.window?.rootViewController ?? uiViewController
+            while let next = presenter.presentedViewController, !next.isBeingDismissed {
+                presenter = next
+            }
+            guard !(presenter is UIDocumentPickerViewController), !presenter.isBeingPresented else { return }
+            let picker = UIDocumentPickerViewController(
+                forOpeningContentTypes: [.json, .plainText, .utf8PlainText, .data],
+                asCopy: true
+            )
+            picker.allowsMultipleSelection = false
+            picker.shouldShowFileExtensions = true
+            picker.delegate = coordinator
+            picker.presentationController?.delegate = coordinator
+            coordinator.activePicker = picker
+            presenter.present(picker, animated: true)
+        }
+    }
+
+    @MainActor
+    final class Coordinator: NSObject, UIDocumentPickerDelegate, UIAdaptivePresentationControllerDelegate {
+        var isPresented: Binding<Bool>
+        var onPick: @MainActor (URL) -> Void
+        weak var activePicker: UIDocumentPickerViewController?
+
+        init(isPresented: Binding<Bool>, onPick: @escaping @MainActor (URL) -> Void) {
+            self.isPresented = isPresented
+            self.onPick = onPick
+        }
+
+        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+            activePicker = nil
+            isPresented.wrappedValue = false
+            guard let url = urls.first else { return }
+            if let coordinator = controller.transitionCoordinator {
+                coordinator.animate(alongsideTransition: nil) { [weak self] _ in
+                    Task { @MainActor [weak self] in self?.onPick(url) }
+                }
+            } else if controller.presentingViewController != nil {
+                controller.dismiss(animated: true) { [weak self] in
+                    Task { @MainActor [weak self] in self?.onPick(url) }
+                }
+            } else {
+                Task { @MainActor [weak self] in self?.onPick(url) }
+            }
+        }
+
+        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+            activePicker = nil
+            isPresented.wrappedValue = false
+        }
+
+        func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
+            activePicker = nil
+            isPresented.wrappedValue = false
+        }
+    }
+}
 
 struct SettingsView: View {
     @Bindable var model: AppModel
@@ -9,8 +115,7 @@ struct SettingsView: View {
     @State private var showingSettingsExporter = false
     @State private var showingSettingsImporter = false
     @State private var settingsDocument: AppSettingsDocument?
-    @State private var settingsExportError: String?
-    @State private var showingImportSuccess = false
+    @State private var transferAlert: SettingsTransferAlert?
 
     var body: some View {
         SettingsPage {
@@ -250,32 +355,36 @@ struct SettingsView: View {
         }
         .navigationTitle("tab.settings")
         .navigationBarTitleDisplayMode(.large)
-        .fileExporter(isPresented: $showingSettingsExporter, document: settingsDocument, contentType: .json,
-                      defaultFilename: String(localized: "settings.exportFilename")) { result in
-            if case .failure(let error) = result { settingsExportError = error.localizedDescription }
+        .background {
+            Color.clear
+                .fileExporter(isPresented: $showingSettingsExporter, document: settingsDocument, contentType: .json,
+                              defaultFilename: String(localized: "settings.exportFilename")) { result in
+                    if case .failure(let error) = result { transferAlert = .exportError(error.localizedDescription) }
+                }
         }
-        .fileImporter(isPresented: $showingSettingsImporter, allowedContentTypes: [.json]) { result in
-            switch result {
-            case let .success(url):
+        .background {
+            SettingsImportDocumentPickerHost(isPresented: $showingSettingsImporter) { url in
                 Task { await importSettings(from: url) }
-            case let .failure(error):
-                settingsExportError = error.localizedDescription
             }
         }
         .onChange(of: showingSettingsExporter) { _, showing in
             if !showing { settingsDocument = nil }
         }
-        .alert("无法导出设置", isPresented: Binding(get: { settingsExportError != nil }, set: { showing in
-            if !showing { settingsExportError = nil }
-        })) {
-            Button("common.ok", role: .cancel) { settingsExportError = nil }
-        } message: {
-            Text(settingsExportError ?? "")
-        }
-        .alert("settings.importSuccessTitle", isPresented: $showingImportSuccess) {
-            Button("common.ok", role: .cancel) {}
-        } message: {
-            Text("settings.importSuccessMessage")
+        .alert(
+            transferAlert?.title ?? "",
+            isPresented: Binding(get: { transferAlert != nil }, set: { showing in
+                if !showing { transferAlert = nil }
+            }),
+            presenting: transferAlert
+        ) { _ in
+            Button("common.ok", role: .cancel) { transferAlert = nil }
+        } message: { alert in
+            switch alert {
+            case let .exportError(message), let .importError(message):
+                Text(verbatim: message)
+            case .importSuccess:
+                Text("settings.importSuccessMessage")
+            }
         }
     }
 
@@ -332,7 +441,7 @@ struct SettingsView: View {
             settingsDocument = AppSettingsDocument(data: try snapshot.encoded())
             showingSettingsExporter = true
         } catch {
-            settingsExportError = error.localizedDescription
+            transferAlert = .exportError(error.localizedDescription)
         }
     }
 
@@ -340,16 +449,23 @@ struct SettingsView: View {
         guard !importingSettings else { return }
         importingSettings = true
         defer { importingSettings = false }
+        let tempRoot = FileManager.default.temporaryDirectory.standardizedFileURL.path
+        let candidatePath = url.standardizedFileURL.path
+        defer {
+            if candidatePath.hasPrefix(tempRoot) {
+                try? FileManager.default.removeItem(at: url)
+            }
+        }
         do {
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
             let data = try Data(contentsOf: url)
-            let imported = try JSONDecoder().decode(AppSettingsExport.self, from: data)
+            let imported = try AppSettingsExport.decode(from: data)
             try await imported.apply(to: model)
             AppHaptics.shared.play(.success)
-            showingImportSuccess = true
+            transferAlert = .importSuccess
         } catch {
-            settingsExportError = String(localized: "settings.importErrorMessage") + "\n" + error.localizedDescription
+            transferAlert = .importError(String(localized: "settings.importErrorMessage") + "\n" + error.localizedDescription)
         }
     }
 }

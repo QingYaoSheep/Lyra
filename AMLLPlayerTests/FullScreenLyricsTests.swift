@@ -7,17 +7,16 @@ final class FullScreenLyricsTests: XCTestCase {
         func visibility(_ time: Double, _ i: Int = 0, _ count: Int = 1, duration: Double = 1) -> Double {
             FullScreenWord.reveal(time: time, start: 12, duration: duration, ordinal: i, count: count)
         }
+        XCTAssertEqual(FullScreenWord.revealDuration, 0.36, accuracy: 0.00001)
         XCTAssertEqual(visibility(11.5), 0)
-        XCTAssertEqual(visibility(11.9999), 0)
-        XCTAssertEqual(visibility(12), 0)
-        XCTAssertEqual(visibility(12.09), 0.875, accuracy: 0.00001)
-        XCTAssertEqual(visibility(12.2), 1)
-        XCTAssertEqual(visibility(11.999, duration: 0), 0)
+        XCTAssertEqual(visibility(11.64), 0, accuracy: 0.00001)
+        XCTAssertEqual(visibility(11.82), 0.875, accuracy: 0.00001)
+        XCTAssertEqual(visibility(12), 1)
+        XCTAssertEqual(visibility(11.64, duration: 0), 0, accuracy: 0.00001)
         XCTAssertEqual(visibility(12, duration: 0), 1)
-        XCTAssertEqual(visibility(12.05, duration: 0.08), 1)
-        XCTAssertGreaterThan(visibility(12.12, 0, 4), visibility(12.12, 3, 4))
-        XCTAssertEqual(visibility(12.51, 3, 4), 1)
-        XCTAssertEqual(visibility(12.099, 3, 4, duration: 0.1), 1)
+        XCTAssertEqual(visibility(12, 0, 4), 1)
+        XCTAssertGreaterThan(visibility(11.82, 0, 4), visibility(11.82, 3, 4))
+        XCTAssertEqual(visibility(12.40, 3, 4), 1)
     }
 
     func testOverlapMotionIsGradualAndFrameRateIndependent() {
@@ -101,14 +100,16 @@ final class FullScreenLyricsTests: XCTestCase {
         ])
         let timeline = FullScreenVoices(document)
         XCTAssertEqual(timeline.layout(at: 1.49) { $0 == 1 }, [0])
-        XCTAssertEqual(timeline.layout(at: 1.8) { $0 == 0 }, [0])
-        XCTAssertEqual(timeline.layout(at: 1.8) { $0 == 1 }, [0])
+        XCTAssertEqual(timeline.layout(at: 1.8) { $0 == 0 }, [0, 1])
+        XCTAssertEqual(timeline.layout(at: 1.8) { $0 == 1 }, [0, 1])
         XCTAssertEqual(timeline.layout(at: 2.6) { _ in false }, [1])
         XCTAssertEqual(timeline.layout(at: 2.6) { $0 == 2 }, [1, 2])
+        XCTAssertEqual(timeline.layout(at: 2.7) { _ in false }, [1, 2])
         XCTAssertEqual(timeline.layout(at: 2.7) { $0 == 2 }, [1, 2])
         XCTAssertEqual(timeline.layout(at: 3.5) { _ in false }, [1, 2])
         XCTAssertEqual(timeline.layout(at: 4) { _ in false }, [2])
         XCTAssertTrue(timeline.layout(at: 6) { _ in true }.isEmpty)
+        XCTAssertEqual(timeline.layout(at: 7.7) { _ in false }, [3])
         XCTAssertTrue(timeline.layout(at: 9) { _ in true }.isEmpty)
     }
 
@@ -242,7 +243,100 @@ final class FullScreenLyricsTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(LyricsRenderConfiguration.self, from: saved).fullScreenLyrics, true)
     }
 
+    func testStandaloneAndIntroBackgroundVocalsAreNeverDropped() {
+        let lines: [LyricLine] = [
+            .init(id: "intro", text: "Ooh", start: 0.5, end: 1.8, words: [
+                .init(text: "Ooh", start: 0.5, end: 1.8)
+            ], precision: .word, isBackground: true, ttmlParagraph: 0, ttmlVoice: 1),
+            .init(id: "lead", text: "Hello", start: 2.0, end: 4.0, words: [
+                .init(text: "Hello", start: 2.0, end: 4.0)
+            ], precision: .word, ttmlParagraph: 1),
+            .init(id: "solo-bg", text: "echo", start: 4.2, end: 5.5, words: [
+                .init(text: "echo", start: 4.2, end: 5.5)
+            ], precision: .word, isBackground: true, ttmlParagraph: 2, ttmlVoice: 1)
+        ]
+        XCTAssertEqual(FullScreenWord.segment(lines[0]).map(\.text), ["Ooh"])
+        XCTAssertEqual(FullScreenWord.segment(lines[2]).map(\.text), ["echo"])
+        for blossom in [true, false] {
+            let doc = AMLLDisplayDocument(lines: lines, blossom: blossom)
+            let covered = Set(doc.groups.map(\.main) + doc.voices.flatMap { $0 })
+            XCTAssertEqual(covered, Set([0, 1, 2]))
+            let timeline = FullScreenVoices(doc)
+            XCTAssertEqual(timeline.layout(at: 1.0) { _ in false }, [0])
+            XCTAssertEqual(timeline.layout(at: 4.5) { _ in false }, [2])
+        }
+    }
+
+    func testSparseFullScreenLyricsSitSlightlyAboveCenterAndDenseLinesCenter() {
+        let area = CGRect(x: 20, y: 80, width: 350, height: 600)
+        let sparseY = FullScreenPacking.verticalOrigin(contentHeight: 70, in: area, wordCount: 2, voiceCount: 1)
+        let sparseCenter = (sparseY + 35 - area.minY) / area.height
+        XCTAssertGreaterThan(sparseCenter, 0.37)
+        XCTAssertLessThan(sparseCenter, 0.43)
+        XCTAssertGreaterThanOrEqual(sparseY, area.minY)
+
+        let denseY = FullScreenPacking.verticalOrigin(contentHeight: 240, in: area, wordCount: 12, voiceCount: 1)
+        XCTAssertEqual(denseY + 120, area.midY, accuracy: 1.0)
+
+        let multiVoiceY = FullScreenPacking.verticalOrigin(contentHeight: 280, in: area, wordCount: 6, voiceCount: 3)
+        XCTAssertEqual(multiVoiceY + 140, area.midY, accuracy: 1.0)
+
+        let tallY = FullScreenPacking.verticalOrigin(contentHeight: 590, in: area, wordCount: 2, voiceCount: 1)
+        XCTAssertGreaterThanOrEqual(tallY, area.minY)
+        XCTAssertLessThanOrEqual(tallY + 590, area.maxY)
+    }
+
     #if DEBUG
+    @MainActor
+    func testMultiThreadedOverlappingBackgroundVocalsRemainVisibleAcrossStyles() throws {
+        var document = LyricsRenderFixture.document
+        document.lines = [
+            .init(id: "main1", text: "First line", start: 1.0, end: 3.2, words: [
+                .init(text: "First ", start: 1.0, end: 2.0),
+                .init(text: "line", start: 2.0, end: 3.2)
+            ], precision: .word, ttmlParagraph: 1),
+            .init(id: "bg1", text: "Ooh", start: 2.0, end: 4.2, words: [
+                .init(text: "Ooh", start: 2.0, end: 4.2)
+            ], isBackground: true, precision: .word, ttmlParagraph: 1, ttmlVoice: 1),
+            .init(id: "main2", text: "Second voice", start: 2.4, end: 5.0, words: [
+                .init(text: "Second ", start: 2.4, end: 3.6),
+                .init(text: "voice", start: 3.6, end: 5.0)
+            ], isDuet: true, precision: .word, ttmlParagraph: 2)
+        ]
+        let presets: [(LyricsAnimationStyle, LyricsBlossomAnimationOptions.Preset?)] = [
+            (.amll, nil),
+            (.appleMusic164, .appleMusic273Native)
+        ]
+        for (style, preset) in presets {
+            let canvas = AMLLNativeCanvas(frame: CGRect(x: 0, y: 0, width: 390, height: 600))
+            defer { canvas.stop() }
+            canvas.drivesFramesExternally = true
+            canvas.fullScreenLyrics = true
+            var configuration = LyricsRenderConfiguration()
+            configuration.selectAnimationStyle(style)
+            if let preset {
+                var options = LyricsBlossomAnimationOptions()
+                options.apply(preset)
+                configuration.appleMusicAnimation = options
+            }
+            var time = 2.0
+            canvas.position = { time }
+            canvas.configure(document: document, configuration: configuration,
+                             input: .init(position: time, playing: true), active: false, reduceMotion: true)
+            canvas.advanceFrame(delta: 0)
+            while time < 3.5 {
+                time += 0.1
+                canvas.advanceFrame(delta: 0.1)
+            }
+            let stage = try XCTUnwrap(canvas.subviews.compactMap { $0 as? FullScreenLyricsStage }.first)
+            let bgItem = try XCTUnwrap(stage.snapshot.first { $0.index == 1 && $0.text == "Ooh" })
+            XCTAssertGreaterThan(bgItem.alpha, 0.5)
+            let nativeRows = stage.subviews.flatMap(\.subviews).compactMap { $0 as? AMLLNativeRow }
+            XCTAssertFalse(nativeRows.isEmpty)
+            XCTAssertTrue(nativeRows.allSatisfy { $0.alpha > 0.5 })
+        }
+    }
+
     @MainActor
     func testSyllableVisibilityAndOverlapThroughProductionStage() throws {
         var document = LyricsRenderFixture.document
@@ -262,7 +356,7 @@ final class FullScreenLyricsTests: XCTestCase {
         defer { canvas.stop() }
         canvas.drivesFramesExternally = true
         canvas.fullScreenLyrics = true
-        var time = 1.4
+        var time = 1.25
         canvas.position = { time }
         var configuration = LyricsRenderConfiguration()
         configuration.translation = true
@@ -280,13 +374,18 @@ final class FullScreenLyricsTests: XCTestCase {
             time += dt
             canvas.advanceFrame(delta: dt)
             let snap = stage.snapshot
+            if time > 1.45 && time < 1.55 {
+                let alpha = try XCTUnwrap(snap.first { $0.text == "midnight" }).alpha
+                XCTAssertGreaterThan(alpha, 0)
+                XCTAssertLessThan(alpha, 1)
+            }
             if time > 1.82 && time < 2.0 {
                 XCTAssertGreaterThan(try XCTUnwrap(snap.first { $0.text == "midnight" }).alpha, 0)
             }
             for item in snap where item.alpha > 0.05 {
                 XCTAssertTrue(bounds.insetBy(dx: -0.1, dy: -0.1).contains(item.frame))
-                if item.index == 1 { XCTAssertGreaterThanOrEqual(time, 2.6) }
-                if item.index == 2 { XCTAssertGreaterThanOrEqual(time, 3.3) }
+                if item.index == 1 { XCTAssertGreaterThanOrEqual(time, 2.6 - FullScreenWord.revealDuration - 0.001) }
+                if item.index == 2 { XCTAssertGreaterThanOrEqual(time, 3.3 - FullScreenWord.revealDuration - 0.001) }
             }
             if time > 3.65 && time < 3.95 {
                 XCTAssertEqual(Set(snap.filter { $0.alpha > 0 }.map(\.index)), Set([0, 1, 2]))
@@ -417,7 +516,7 @@ final class FullScreenLyricsTests: XCTestCase {
         defer { canvas.stop() }
         canvas.drivesFramesExternally = true
         canvas.fullScreenLyrics = true
-        var time = 1.8
+        var time = 1.5
         canvas.position = { time }
         canvas.configure(document: document, configuration: settings,
                          input: .init(position: time, playing: true), active: false, reduceMotion: false)
@@ -426,13 +525,27 @@ final class FullScreenLyricsTests: XCTestCase {
         let second = stage.snapshot.filter { $0.index == 0 && $0.ordinal == 1 }
         XCTAssertEqual(second.count, 2)
         XCTAssertTrue(second.allSatisfy { $0.alpha == 0 })
-        for frame in 1...90 {
-            time = 1.8 + Double(frame) / 60
+        for frame in 1...100 {
+            time = 1.5 + Double(frame) / 60
             canvas.advanceFrame(delta: 1 / 60)
+            if frame == 19 {
+                let revealing = stage.snapshot.filter { $0.index == 0 && $0.ordinal == 1 }
+                XCTAssertEqual(revealing.count, 2)
+                XCTAssertTrue(revealing.allSatisfy { $0.alpha > 0 && $0.alpha < 1 })
+            }
+            if frame == 30 {
+                let settled = stage.snapshot.filter { $0.index == 0 && $0.ordinal == 1 }
+                XCTAssertEqual(settled.count, 2)
+                XCTAssertTrue(settled.allSatisfy { $0.alpha == 1 })
+            }
             if frame == 66 {
-                let reserved = stage.snapshot.filter { $0.index == 1 }
-                XCTAssertEqual(reserved.count, 2)
-                XCTAssertTrue(reserved.allSatisfy { $0.alpha == 0 })
+                let beforeLead = stage.snapshot.filter { $0.index == 1 }
+                XCTAssertTrue(beforeLead.allSatisfy { $0.alpha == 0 })
+            }
+            if frame == 79 {
+                let incoming = stage.snapshot.filter { $0.index == 1 }
+                XCTAssertEqual(incoming.count, 2)
+                XCTAssertTrue(incoming.allSatisfy { $0.alpha > 0 && $0.alpha < 1 })
             }
         }
         XCTAssertEqual(stage.snapshot.filter { $0.index == 1 && $0.alpha > 0 }.count, 2)

@@ -152,10 +152,23 @@ struct AMLLDisplayDocument: Sendable {
                 lines[index].end = sourceEnds[index]
                 lines[index].isBackground = true
                 let parent = line.ttmlParagraph == nil ? previous : line.ttmlParagraph.flatMap { owners[$0] }
-                guard let parent else { continue }
+                guard let parent else {
+                    groups.append(.init(main: index, backgroundFirst: false))
+                    children.append([])
+                    continue
+                }
                 lines[index].isDuet = lines[groups[parent].main].isDuet
                 children[parent].append(index)
             }
+            let orderedIndices = groups.indices.sorted { lhs, rhs in
+                let leftMain = groups[lhs].main
+                let rightMain = groups[rhs].main
+                let leftStart = sourceStarts[leftMain]
+                let rightStart = sourceStarts[rightMain]
+                return leftStart == rightStart ? leftMain < rightMain : leftStart < rightStart
+            }
+            groups = orderedIndices.map { groups[$0] }
+            children = orderedIndices.map { children[$0] }
             for i in groups.indices {
                 children[i].sort { (source[$0].ttmlVoice ?? $0) < (source[$1].ttmlVoice ?? $1) }
                 if let first = children[i].first {

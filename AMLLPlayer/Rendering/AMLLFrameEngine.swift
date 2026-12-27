@@ -476,24 +476,31 @@ struct AMLLFrameEngine {
         }
         for index in ordered {
             let main = document.groups[index].main
-            guard !document.sourceBackgroundFlags[main], !document.lines[main].isCredits else { continue }
-            let start = Double(Float(min(document.sourceLineStarts[main], document.actualLineStarts[main]))), end = Double(Float(document.sourceLineEnds[main]))
+            let isStandaloneBackground = document.sourceBackgroundFlags[main] && document.voices[index].isEmpty
+            guard (!document.sourceBackgroundFlags[main] || isStandaloneBackground), !document.lines[main].isCredits else { continue }
+            let start = Double(Float(min(document.sourceLineStarts[main], document.actualLineStarts[main])))
+            var end = Double(Float(document.sourceLineEnds[main]))
             guard start.isFinite, end.isFinite else { continue }
             if Float(start) - Float(previousEnd) > 7 {
                 records.append(.init(index: document.groups.count + index,
                     start: Double(Float(previousEnd + 0.5)), end: start, lastWordEnd: start, interlude: true))
             }
             var effectiveStart = start
+            let lastWordEnd = Double(Float(document.lines[main].words.last?.end ?? end))
             if associatedStarts {
                 for background in document.voices[index] {
                     let line = document.lines[background]
                     let firstTimed = line.precision == .word ? line.words.lazy.map(\.start).filter(\.isFinite).min() : nil
                     let paragraphStart = document.sourceLineStarts[background]
                     effectiveStart = min(effectiveStart, paragraphStart.isFinite ? paragraphStart : start, firstTimed ?? start)
+                    let childEnd = Double(Float(document.actualLineEnds[background]))
+                    if childEnd.isFinite {
+                        end = max(end, childEnd)
+                    }
                 }
             }
             records.append(.init(index: index, start: Double(Float(effectiveStart)),
-                end: end, lastWordEnd: Double(Float(document.lines[main].words.last?.end ?? end)), sourceStart: start))
+                end: end, lastWordEnd: lastWordEnd, sourceStart: start))
             if !document.lines[main].words.isEmpty || !document.lines[main].text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 previousEnd = end
             }
@@ -1332,7 +1339,7 @@ struct AMLLFrameEngine {
             }
             if usesBlossomSelector {
                 for child in document.voices[index] {
-                    guard var voice = voiceStates[child] else { continue }
+                    var voice = voiceStates[child] ?? BackgroundVoice()
                     let start = document.actualLineStarts[child]
                     let done = time / 1000 >= document.actualLineEnds[child]
                     let singing = start <= time / 1000 && !done

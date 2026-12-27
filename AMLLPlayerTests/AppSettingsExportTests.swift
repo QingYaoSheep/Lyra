@@ -235,6 +235,42 @@ import XCTest
             XCTAssertEqual(error.code, .fileReadCorruptFile)
         }
     }
+
+    func testDecodeToleratesUTF8BOMAndCrossSourceApplyKeepsBrowserIdentity() async throws {
+        let suite = "settings-bom-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let selected = MusicSourcePreferences(defaults: defaults)
+        selected.selected = .netease
+        let cache = try SwiftDataLyricsCache(inMemory: true)
+        let lyrics = LyricsCoordinator(providers: [], cache: cache, settingsStore: LyricsSettingsStore(defaults: defaults))
+        let sourceModel = AppModel(environment: .make(configuration: .preview), lyrics: lyrics,
+                                   renderPreferences: LyricsRenderPreferences(defaults: defaults),
+                                   desktopLyricsPreferences: DesktopLyricsPreferences(defaults: defaults),
+                                   musicPreferences: selected)
+        let raw = try AppSettingsExport(model: sourceModel, pronunciationOverrides: [:],
+                                        haptics: AppHaptics(defaults: defaults)).encoded()
+        let bomData = Data([0xEF, 0xBB, 0xBF]) + raw
+        let decoded = try AppSettingsExport.decode(from: bomData)
+        XCTAssertEqual(decoded.music.source, .netease)
+
+        let targetSuite = "settings-bom-dst-" + UUID().uuidString
+        let targetDefaults = try XCTUnwrap(UserDefaults(suiteName: targetSuite))
+        defer { targetDefaults.removePersistentDomain(forName: targetSuite) }
+        let targetPrefs = MusicSourcePreferences(defaults: targetDefaults)
+        targetPrefs.selected = .spotify
+        let targetCache = try SwiftDataLyricsCache(inMemory: true)
+        let targetLyrics = LyricsCoordinator(providers: [], cache: targetCache,
+                                             settingsStore: LyricsSettingsStore(defaults: targetDefaults))
+        let targetModel = AppModel(environment: .make(configuration: .preview), lyrics: targetLyrics,
+                                   renderPreferences: LyricsRenderPreferences(defaults: targetDefaults),
+                                   desktopLyricsPreferences: DesktopLyricsPreferences(defaults: targetDefaults),
+                                   musicPreferences: targetPrefs)
+        let initialResetID = targetModel.browserResetID
+        try await decoded.apply(to: targetModel, haptics: AppHaptics(defaults: targetDefaults))
+        XCTAssertEqual(targetModel.selectedMusicService, .netease)
+        XCTAssertEqual(targetModel.browserResetID, initialResetID)
+    }
 }
 
 private final class ExportMemoryKeyStore: SpotifySessionDataStoring, @unchecked Sendable {

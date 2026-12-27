@@ -823,7 +823,7 @@ final class AppModel {
                             lyricSeekLineID: confirmedLyricSeekLine?.revision == lyricsSeekRevision ? confirmedLyricSeekLine?.id : nil)
     }
 
-    func selectMusicService(_ service: MusicServiceID) {
+    func selectMusicService(_ service: MusicServiceID, resetBrowser: Bool = true) {
         guard service != selectedMusicService else { return }
         if netEasePlayback.isListeningTogether {
             Task {
@@ -834,10 +834,10 @@ final class AppModel {
         }
         guard !netEasePlayback.roomBusy else { reportRoomError(NetEaseRoomError.roomChanged); return }
         netEasePlayback.bridge.invalidate()
-        activateSource(service)
+        activateSource(service, resetBrowser: resetBrowser)
     }
 
-    func activateSource(_ service: MusicServiceID) {
+    func activateSource(_ service: MusicServiceID, resetBrowser: Bool = true) {
         guard service != selectedMusicService else { return }
         AppHaptics.shared.play(.selection)
         desktopLyrics.stop()
@@ -853,7 +853,7 @@ final class AppModel {
         clearPlayback()
         selectedMusicService = service
         musicPreferences.selected = service
-        if !netEasePlayback.isListeningTogether {
+        if resetBrowser, !netEasePlayback.isListeningTogether {
             browserResetID = UUID()
         }
         refreshBackgroundLyricsRuntime()

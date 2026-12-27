@@ -18,16 +18,24 @@ struct PlayerZoomTransition: ViewModifier {
 @available(iOS 26.0, *)
 struct TabMusicAccessory: View {
     @Bindable var model: AppModel
-    let snapshot: PlaybackSnapshot
+    let snapshot: PlaybackSnapshot?
     let namespace: Namespace.ID
     var openPlayer: () -> Void
     @Environment(\.tabViewBottomAccessoryPlacement) private var placement
 
     var body: some View {
+        if let snapshot, let item = snapshot.item {
+            activeBody(snapshot: snapshot, item: item)
+        } else {
+            idleBody
+        }
+    }
+
+    private func activeBody(snapshot: PlaybackSnapshot, item: PlaybackItem) -> some View {
         HStack(spacing: 8) {
             Button(action: openPlayer) {
                 HStack(spacing: 8) {
-                    PlaybackArtworkImage(url: snapshot.item?.artworkURL) { image in
+                    PlaybackArtworkImage(url: item.artworkURL) { image in
                         image.resizable().scaledToFill()
                     } placeholder: {
                         Color.secondary.opacity(0.2)
@@ -41,8 +49,8 @@ struct TabMusicAccessory: View {
                             .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
                     }
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(snapshot.item?.title ?? "").font(.subheadline.weight(.semibold)).lineLimit(1)
-                        Text(snapshot.item?.artistLine ?? "").font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                        Text(item.title).font(.subheadline.weight(.semibold)).lineLimit(1)
+                        Text(item.artistLine).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -76,6 +84,60 @@ struct TabMusicAccessory: View {
         .padding(.horizontal, 12)
         .frame(minHeight: 52)
         .accessibilityValue(snapshot.isPlaying ? String(localized: "player.state.playing") : String(localized: "player.state.paused"))
+        .matchedTransitionSource(id: "nowPlaying", in: namespace)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("miniPlayerBar")
+    }
+
+    private var idleBody: some View {
+        HStack(spacing: 8) {
+            Button(action: openPlayer) {
+                HStack(spacing: 10) {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(Color.secondary.opacity(0.22))
+                        .frame(width: 32, height: 32)
+                        .overlay {
+                            Image(systemName: "music.note")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(.secondary)
+                        }
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
+                        }
+                        .accessibilityHidden(true)
+                    Text("player.notPlaying")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("openNowPlaying")
+
+            Button { Task { await model.togglePlayPause() } } label: {
+                Label("player.play", systemImage: "play.fill")
+                    .labelStyle(.iconOnly)
+                    .frame(width: 44, height: 44)
+            }
+            .buttonStyle(MusicContentButtonStyle())
+            .disabled(!model.currentServiceConnected || model.isPerformingAction)
+
+            if placement != .inline {
+                Button {} label: {
+                    Label("player.next", systemImage: "forward.fill")
+                        .labelStyle(.iconOnly)
+                        .frame(width: 44, height: 44)
+                }
+                .buttonStyle(MusicContentButtonStyle())
+                .disabled(true)
+            }
+        }
+        .padding(.horizontal, 12)
+        .frame(minHeight: 52)
+        .accessibilityValue(String(localized: "player.notPlaying"))
         .matchedTransitionSource(id: "nowPlaying", in: namespace)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("miniPlayerBar")

@@ -90,7 +90,8 @@ final class FullScreenLyricsStage: UIView {
                 let layout = AMLLCoreTextLayout(line: line, width: width, font: face, configuration: configuration,
                                                 preservesWordTiming: true, centered: true,
                                                 wrapOversizedWords: required > width)
-                let view = AMLLNativeRow(line: line, layout: layout, scale: scale, isRomanization: kind == .romanization)
+                let view = AMLLNativeRow(line: line, layout: layout, scale: scale, isRomanization: kind == .romanization,
+                                         fullScreenPresentation: true)
                 baseline = layout.mainOrigin.y
                 let ink = layout.horizontalInkBounds
                 inkWidth = ink.isNull ? layout.size.width : max(1, ink.width)
@@ -275,6 +276,8 @@ final class FullScreenLyricsStage: UIView {
     private func makeStanza(index: Int, document: AMLLDisplayDocument,
                             settings: LyricsRenderConfiguration) -> Stanza {
         var line = document.lines[index]
+        line.start = document.actualLineStarts[index]
+        line.end = document.actualLineEnds[index]
         line.isBackground = document.sourceBackgroundFlags[index]
         let units = words(index, line: line)
         let timed = line.precision == .word && !line.words.isEmpty
@@ -310,6 +313,8 @@ final class FullScreenLyricsStage: UIView {
                 while fragment.words[last].text.last?.isWhitespace == true { fragment.words[last].text.removeLast() }
                 fragment.text = fragment.words.map(\.text).joined()
             }
+            fragment.start = stanza.start
+            fragment.end = stanza.end
             fragment.translation = ""
             fragment.romanization = ""
             fragment.generatedRomanization = nil
@@ -470,7 +475,7 @@ final class FullScreenLyricsStage: UIView {
             for piece in stanza.pieces { piece.changesRow = false }
             arrange(stanza, line: document.lines[index], height: available, foreground: foreground)
             if stanza.background {
-                let factor = min(0.66, available / max(1, stanza.height))
+                let factor = min(0.82, available / max(1, stanza.height))
                 for i in stanza.boxes.indices {
                     let rect = stanza.boxes[i]
                     let x = area.width / 2 + (rect.minX - area.width / 2) * factor
@@ -489,7 +494,15 @@ final class FullScreenLyricsStage: UIView {
         // the text even when the entire stanza occupies only a few lines.
         if footer > 0 { footer += min(14, area.height * 0.02) }
         let scale = min(1, (area.height - inset) / (total + footer))
-        var y = area.midY - (total + footer) * scale / 2
+        let totalWords = lines.reduce(0) { sum, stanza in
+            sum + stanza.pieces.filter { $0.kind == nil }.count
+        }
+        var y = FullScreenPacking.verticalOrigin(
+            contentHeight: (total + footer) * scale,
+            in: area,
+            wordCount: totalWords,
+            voiceCount: lines.count
+        )
         let footerBottom = y + (total + footer) * scale
         var travel: CGFloat = 0
         for stanza in lines {
@@ -541,6 +554,69 @@ final class FullScreenLyricsStage: UIView {
         reflow.begin(travel: travel, height: area.height)
     }
 
+    private func resolvedRow(
+        index: Int,
+        stanza: Stanza,
+        time: Double,
+        departure: CGFloat?,
+        scrubbing: Bool,
+        existing: AMLLFrameState.Row?
+    ) -> AMLLFrameState.Row {
+        var row = existing ?? AMLLFrameState.Row(
+            lineIndex: index,
+            groupIndex: 0,
+            y: 0,
+            scale: 1,
+            brightAlpha: 1,
+            darkAlpha: 0.4,
+            wordClock: .init(),
+            opacity: 1,
+            blur: 0,
+            active: false,
+            hidden: false,
+            visualFocus: .current,
+            fillComplete: false
+        )
+        row.blur = 0
+        row.opacity = 1
+        row.hidden = false
+        if scrubbing {
+            row.wordClock.enable(at: time - stanza.start)
+            row.active = time >= stanza.start && time < stanza.end
+            row.fillComplete = time >= stanza.end
+            row.retirement = nil
+            row.blossomWordExit = nil
+        } else if departure == nil {
+            row.retirement = nil
+            row.blossomWordExit = nil
+            let singing = time >= stanza.start && time < stanza.end
+            let completed = time >= stanza.end
+            if stanza.background || existing == nil {
+                row.active = singing
+                row.fillComplete = completed
+                row.visualFocus = singing ? .current : (completed ? .holding : .preparing)
+                if singing && !row.wordClock.enabled {
+                    row.wordClock.enable(at: max(0, time - stanza.start))
+                }
+                row.brightAlpha = max(row.brightAlpha, 0.90)
+                row.darkAlpha = max(row.darkAlpha, 0.36)
+                if let ink = row.blossomInk {
+                    row.blossomInk = .init(base: max(ink.base, 0.36), front: max(ink.front, 0.90))
+                }
+            } else {
+                if singing && !row.wordClock.enabled {
+                    row.wordClock.enable(at: max(0, time - stanza.start))
+                }
+                row.brightAlpha = max(row.brightAlpha, 0.92)
+                row.darkAlpha = max(row.darkAlpha, 0.35)
+                if let ink = row.blossomInk {
+                    row.blossomInk = .init(base: max(ink.base, 0.35), front: max(ink.front, 0.92))
+                }
+            }
+        }
+        return row
+    }
+
     func render(state: AMLLFrameState, engine: AMLLFrameEngine, area: CGRect,
                 configuration: LyricsRenderConfiguration, auxiliary: LyricsAuxiliaryFade,
                 hdr: LyricsHDRFrameState, renderer: LyricsHDRRenderer?, language: String,
@@ -582,7 +658,6 @@ final class FullScreenLyricsStage: UIView {
             preparedIndex = nil
         }
         for index in next {
-            guard frameRow(index) != nil else { continue }
             if stanzas[index] == nil || preparedIndex == index {
                 if preparedIndex == index {
                     preparedIndex = nil
@@ -620,17 +695,14 @@ final class FullScreenLyricsStage: UIView {
                 needsRefresh = true
                 departure = CGFloat(fade * fade)
             }
-            guard var row = frameRow(index) else { continue }
-            row.blur = 0
-            row.opacity = 1
-            row.hidden = false
-            if scrubbing {
-                row.wordClock.enable(at: time - document.lines[index].start)
-                row.active = time >= stanza.start && time < stanza.end
-                row.fillComplete = time >= stanza.end
-                row.retirement = nil
-                row.blossomWordExit = nil
-            }
+            var row = resolvedRow(
+                index: index,
+                stanza: stanza,
+                time: time,
+                departure: departure,
+                scrubbing: scrubbing,
+                existing: frameRow(index)
+            )
             let pronunciationRow = row
             if !stanza.timed {
                 row.brightAlpha = 1
@@ -664,6 +736,7 @@ final class FullScreenLyricsStage: UIView {
                 let entry = piece.ordinal < 0 ? (firstWord ?? piece) : piece
                 let reveal = FullScreenWord.reveal(time: time, start: entry.arrival,
                     duration: entry.revealDuration, ordinal: max(0, piece.ordinal), count: count)
+                if departure == nil && reveal > 0 && reveal < 1 { needsRefresh = true }
                 let auxiliaryAlpha = piece.kind.map { auxiliary.value($0) } ?? 1
                 let alpha = piece.kind == .translation ? auxiliaryAlpha * 0.68 : auxiliaryAlpha
                 let opacity: CGFloat
@@ -680,7 +753,7 @@ final class FullScreenLyricsStage: UIView {
                     }
                     previous = piece
                 }
-                let dy = reduceMotion ? 0 : min(18, rect.height * 0.24, max(0, area.maxY - rect.maxY)) * CGFloat(1 - reveal)
+                let dy = reduceMotion ? 0 : min(22, rect.height * 0.28, max(0, area.maxY - rect.maxY)) * CGFloat(1 - reveal)
                 let auxiliaryOffset = piece.kind.map { CGFloat(auxiliary.geometry($0).position - 1) * min(16, rect.height) } ?? 0
                 let center = CGPoint(x: rect.midX, y: rect.midY + dy + (reduceMotion ? 0 : auxiliaryOffset))
                 if piece.surface.center != center { piece.surface.center = center }

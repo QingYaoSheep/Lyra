@@ -23,16 +23,14 @@ struct MusicBrowserView: View {
         #endif
     }
     private var usesTabAccessory: Bool {
-        if #available(iOS 26.1, *) { return !usesLegacyPlayerForTesting }
+        if #available(iOS 26.0, *) { return !usesLegacyPlayerForTesting }
         return false
     }
     var body: some View {
         Group {
-            if #available(iOS 26.1, *), !usesLegacyPlayerForTesting {
+            if #available(iOS 26.0, *), !usesLegacyPlayerForTesting {
                 tabs.tabBarMinimizeBehavior(.onScrollDown)
-                    .tabViewBottomAccessory(isEnabled: model.catalogPlayback?.item != nil && model.currentServiceConnected) { accessory }
-            } else if #available(iOS 26.0, *), !usesLegacyPlayerForTesting {
-                tabs.tabBarMinimizeBehavior(.onScrollDown)
+                    .tabViewBottomAccessory { accessory }
             } else { tabs }
         }
         .tint(MusicProductStyle.accent)
@@ -45,9 +43,8 @@ struct MusicBrowserView: View {
     }
     @available(iOS 26.0, *)
     @ViewBuilder private var accessory: some View {
-        if let snapshot = model.catalogPlayback, snapshot.item != nil, model.currentServiceConnected {
-            TabMusicAccessory(model: model, snapshot: snapshot, namespace: playerNamespace, openPlayer: openPlayer)
-        }
+        let activeSnapshot = model.currentServiceConnected ? model.catalogPlayback : nil
+        TabMusicAccessory(model: model, snapshot: activeSnapshot, namespace: playerNamespace, openPlayer: openPlayer)
     }
     private var tabs: some View {
         let openDevices: () -> Void = {
@@ -75,7 +72,7 @@ struct MusicBrowserView: View {
                     MusicLibraryView(model: model, store: model.catalog, onOpenDevices: openDevices)
                 }
             }
-            Tab("catalog.search", systemImage: "magnifyingglass", value: MusicBrowserTab.search) {
+            Tab("catalog.search", systemImage: "magnifyingglass", value: MusicBrowserTab.search, role: .search) {
                 navigation {
                     CatalogSearchView(
                         model: model,

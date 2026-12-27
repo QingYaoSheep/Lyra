@@ -83,7 +83,7 @@ struct FullScreenWord {
         var result: [Self] = []
         var node = 0
         var lo = 0
-        for hi in starts.dropFirst() where hi > lo {
+        for hi in starts where hi > lo {
             let range = NSRange(location: lo, length: hi - lo)
             let value = ns.substring(with: range).trimmingCharacters(in: .whitespacesAndNewlines)
             guard !value.isEmpty else { continue }
@@ -103,15 +103,25 @@ struct FullScreenWord {
         return result
     }
 
-    /// Start on the source clock. Line-only lyrics stagger within the line,
-    /// leaving enough time for even the last group to finish its entrance.
+    static let revealDuration: Double = 0.36
+
+    /// Begin gliding up and fading in exactly `revealDuration` before `start`,
+    /// settling to 1.0 right as the vocal reaches `start`.
     static func reveal(time: Double, start: Double, duration: Double, ordinal: Int, count: Int) -> Double {
-        guard time >= start else { return 0 }
-        guard duration > 0 else { return 1 }
-        let spread = min(0.32, duration * 0.38)
-        let delay = count > 1 ? spread * Double(ordinal) / Double(count - 1) : 0
-        let fade = min(0.18, duration * 0.55)
-        let t = min(1, max(0, time - start - delay) / fade)
+        let fade = revealDuration
+        if count <= 1 {
+            let begin = start - fade
+            if time <= begin { return 0 }
+            if time >= start { return 1 }
+            let t = (time - begin) / fade
+            return 1 - pow(1 - t, 3)
+        }
+        let spread = duration > 0 ? min(0.42, duration * 0.38) : 0
+        let delay = spread * Double(ordinal) / Double(count - 1)
+        let begin = start - fade + delay
+        if time <= begin { return 0 }
+        if time >= begin + fade { return 1 }
+        let t = (time - begin) / fade
         return 1 - pow(1 - t, 3)
     }
 }
@@ -156,7 +166,7 @@ struct FullScreenVoices {
             ? AMLLDisplayDocument(lines: document.source, blossom: true) : document
         let starts = document.actualLineStarts
         let ends = document.actualLineEnds
-        let ordered = all.groups.indices.compactMap { index -> Group? in
+        var ordered = all.groups.indices.compactMap { index -> Group? in
             let main = all.groups[index].main
             guard document.source.indices.contains(main) else { return nil }
             let children = all.voices[index]
@@ -165,7 +175,17 @@ struct FullScreenVoices {
                          below: children.filter { starts[$0] >= starts[main] },
                          first: children.reduce(starts[main]) { min($0, starts[$1]) },
                          last: children.reduce(ends[main]) { max($0, ends[$1]) })
-        }.sorted { lhs, rhs in
+        }
+        var covered = Set<Int>()
+        for group in ordered {
+            covered.insert(group.main)
+            covered.formUnion(group.above)
+            covered.formUnion(group.below)
+        }
+        for index in document.source.indices where !covered.contains(index) && !document.source[index].isCredits {
+            ordered.append(Group(main: index, above: [], below: [], first: starts[index], last: ends[index]))
+        }
+        ordered.sort { lhs, rhs in
             lhs.first == rhs.first ? lhs.main < rhs.main : lhs.first < rhs.first
         }
         groups = ordered
@@ -194,16 +214,16 @@ struct FullScreenVoices {
     }
 
     func upcoming(at time: Double) -> Int? {
-        let index = firstAfter(time)
+        let index = firstAfter(time + FullScreenWord.revealDuration)
         guard groups.indices.contains(index), groups[index].first < time + 2 else { return nil }
         return groups[index].main
     }
 
-    /// Reserve space only for actual overlaps. Early selection may give an
-    /// existing lead slightly longer to move, but never retires a singing line
-    /// or makes a future word visible.
+    /// Every upcoming line enters the stage `revealDuration` ahead of its first
+    /// vocal so its entrance glide and fade settle exactly as singing starts.
     func layout(at time: Double, selected: (Int) -> Bool) -> [Int] {
-        let upper = firstAfter(time + 0.42)
+        let lead = FullScreenWord.revealDuration
+        let upper = firstAfter(time + max(0.42, lead))
         var lower = upper
         while lower > 0, latestEnd[lower - 1] > time { lower -= 1 }
         let activeEnd = groups[lower..<upper].reduce(time) { end, group in
@@ -211,8 +231,8 @@ struct FullScreenVoices {
         }
         let active = groups[lower..<upper].filter { group in
             guard group.last > time else { return false }
-            if group.first <= time { return true }
-            return group.first < activeEnd && (group.first <= time + 0.34 || selected(group.main))
+            if group.first <= time + lead { return true }
+            return group.first < activeEnd && selected(group.main)
         }
         var result: [Int] = []
         for group in active {
@@ -245,6 +265,28 @@ struct FullScreenPacking {
     let score: CGFloat
     let ends: [Int]
     let scale: CGFloat
+
+    /// Place sparse / short stanzas slightly above vertical center (~39% of area),
+    /// smoothly returning to 50% center as word count or block height grows.
+    static func verticalOrigin(
+        contentHeight: CGFloat,
+        in area: CGRect,
+        wordCount: Int,
+        voiceCount: Int
+    ) -> CGFloat {
+        let height = max(1, area.height)
+        let clampedHeight = min(height, max(0, contentHeight))
+        let wordBias = min(1, max(0, CGFloat(10 - max(1, wordCount)) / 7))
+        let heightRatio = clampedHeight / height
+        let spaceBias = min(1, max(0, (0.68 - heightRatio) / 0.42))
+        let voiceScale: CGFloat = voiceCount <= 1 ? 1.0 : (voiceCount == 2 ? 0.45 : 0.0)
+        let bias = wordBias * spaceBias * voiceScale
+        let anchorFraction = 0.50 - 0.11 * bias
+        let idealY = area.minY + height * anchorFraction - clampedHeight / 2
+        let topFloor = area.minY + min(12, max(0, (height - clampedHeight) * 0.25))
+        let maxY = max(topFloor, area.maxY - clampedHeight)
+        return min(maxY, max(topFloor, idealY))
+    }
 
     static func best(_ sizes: [CGSize], in area: CGSize, duet: Bool, rtl: Bool,
                      baselines: [CGFloat] = [], costs: [CGFloat] = [], focus: Int? = nil,

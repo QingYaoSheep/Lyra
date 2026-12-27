@@ -63,17 +63,61 @@ enum RoomRecording {
         return String(simplified.unicodeScalars.filter(CharacterSet.alphanumerics.contains))
     }
 
+    private static func isPureVersionSegment(_ raw: String) -> Bool {
+        let lower = raw.lowercased()
+        let simplified = lower.applyingTransform(.init("Traditional-Simplified"), reverse: false) ?? lower
+        var residual = simplified
+        var recognized = false
+        for phrase in ["sped up", "tv size", "radio edit"] where residual.contains(phrase) {
+            residual = residual.replacingOccurrences(of: phrase, with: " ")
+            recognized = true
+        }
+        for (token, _) in cjkVersionTokens where residual.contains(token) {
+            residual = residual.replacingOccurrences(of: token, with: " ")
+            recognized = true
+        }
+        let words = residual.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init)
+        guard !words.isEmpty || recognized else { return false }
+        let modifiers: Set<String> = ["ver", "version", "mix", "edition", "audio", "track", "single", "live"]
+        for word in words {
+            if latinVersionTokens[word] != nil {
+                recognized = true
+            } else if !modifiers.contains(word) {
+                return false
+            }
+        }
+        return recognized
+    }
+
     private static func strippedTitle(_ title: String) -> String {
-        let withoutBracketedFeat = title.replacingOccurrences(
+        var result = title.replacingOccurrences(
             of: #"\s*[\(\[（【]\s*(?:feat\.?|ft\.?|featuring|with)\b[^\)\]）】]*[\)\]）】]"#,
             with: "",
             options: [.regularExpression, .caseInsensitive]
         )
-        return withoutBracketedFeat.replacingOccurrences(
+        result = result.replacingOccurrences(
             of: #"\s+(?:feat\.?|ft\.?|featuring)\s+.+$"#,
             with: "",
             options: [.regularExpression, .caseInsensitive]
         )
+        if let regex = try? NSRegularExpression(pattern: #"\s*[\(\[（【]([^\)\]）】]+)[\)\]）】]"#) {
+            let matches = regex.matches(in: result, range: NSRange(result.startIndex..<result.endIndex, in: result))
+            for match in matches.reversed() {
+                guard match.numberOfRanges > 1,
+                      let innerRange = Range(match.range(at: 1), in: result),
+                      let fullRange = Range(match.range, in: result) else { continue }
+                if isPureVersionSegment(String(result[innerRange])) {
+                    result.removeSubrange(fullRange)
+                }
+            }
+        }
+        if let dashRange = result.range(of: " - ", options: .backwards) {
+            let suffix = String(result[dashRange.upperBound...])
+            if isPureVersionSegment(suffix) {
+                result = String(result[..<dashRange.lowerBound])
+            }
+        }
+        return result
     }
 
     private static func versionSegments(in title: String) -> [String] {

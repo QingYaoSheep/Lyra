@@ -5335,6 +5335,23 @@
         }
       }
     },
+    "player.notPlaying": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not Playing"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未在播放"
+          }
+        }
+      }
+    },
     "player.pause": {
       "localizations": {
         "en": {
@@ -12618,6 +12635,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "无法向此用户发送网易云私信。"
+          }
+        }
+      }
+    },
+    "无法导入设置": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't Import Settings"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法导入设置"
           }
         }
       }
