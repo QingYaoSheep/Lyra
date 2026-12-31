@@ -603,36 +603,46 @@ struct AMLLLyricsPlayer: View {
             let showsInlineCover = tabletCover != nil || !configuration.showLyrics || (configuration.showMetadata ?? true)
                 || AppleMusicLyricsLayoutMetrics.usesTabletColumns(in: size)
             let cover = layout?.cover ?? AMLLImmersiveArtworkGeometry.frame(viewport: size, video: artworkLoader.videoSize ?? .zero)
-            let mediaLayout: ImmersiveArtworkMedia.Layout
-            if immersive, tabletLayout?.isPortraitImmersive == true, let portraitLayout = layout {
-                var tabletPortraitTuning = ImmersiveArtworkComposition.calibratedDefault
-                tabletPortraitTuning[.reflection].y = 0
-                tabletPortraitTuning[.reflection].height = 1.0
-                tabletPortraitTuning[.reflection].opacity = 1.0
-                let blurJunctionCover: CGRect? = portraitLayout.cover.maxY > portraitLayout.information.midY + 8
-                    ? CGRect(x: 0, y: 0, width: size.width, height: portraitLayout.information.midY)
-                    : nil
-                mediaLayout = .immersive(
-                    cover: portraitLayout.cover,
-                    viewport: size,
-                    presentsFrame: canKeepVideo && artworkLoader.hasPresentedFrame,
-                    reduceTransparency: reduceTransparency,
-                    excludesStatusBarBlur: true,
-                    tuning: tabletPortraitTuning,
-                    backgroundDimming: configuration.backgroundDimming ?? 0.16,
-                    blurJunctionCover: blurJunctionCover
-                )
-            } else if immersive {
-                mediaLayout = .immersive(cover: cover, viewport: size, presentsFrame: canKeepVideo && artworkLoader.hasPresentedFrame,
-                    reduceTransparency: reduceTransparency, excludesStatusBarBlur: layout != nil,
-                    tuning: .calibratedDefault, backgroundDimming: configuration.backgroundDimming ?? 0.16)
-            } else {
-                mediaLayout = .inline(frame: inlineFrame,
-                    visible: showsInlineCover && (currentStillFrame != nil || showsInlineVideo),
-                    presentsFrame: showsInlineVideo && artworkLoader.hasPresentedFrame,
-                    radius: configuration.artworkCornerRadius ?? (tabletCover != nil || AppleMusicLyricsLayoutMetrics.usesTabletColumns(in: size)
-                        ? 14 : configuration.showLyrics ? 11 : 12), dimming: (configuration.backgroundMode?.isAppleBackdrop == true) ? 0 : (configuration.backgroundDimming ?? 0.16))
-            }
+            let mediaLayout: ImmersiveArtworkMedia.Layout = {
+                if immersive, tabletLayout?.isPortraitImmersive == true, let portraitLayout = layout {
+                    var tabletPortraitTuning = ImmersiveArtworkComposition.calibratedDefault
+                    tabletPortraitTuning[.reflection].y = 0
+                    tabletPortraitTuning[.reflection].height = 1.0
+                    tabletPortraitTuning[.reflection].opacity = 1.0
+                    let blurJunctionCover: CGRect? = portraitLayout.cover.maxY > portraitLayout.information.midY + 8
+                        ? CGRect(x: 0, y: 0, width: size.width, height: portraitLayout.information.midY)
+                        : nil
+                    return .immersive(
+                        cover: portraitLayout.cover,
+                        viewport: size,
+                        presentsFrame: canKeepVideo && artworkLoader.hasPresentedFrame,
+                        reduceTransparency: reduceTransparency,
+                        excludesStatusBarBlur: true,
+                        tuning: tabletPortraitTuning,
+                        backgroundDimming: configuration.backgroundDimming ?? 0.16,
+                        blurJunctionCover: blurJunctionCover
+                    )
+                } else if immersive {
+                    return .immersive(
+                        cover: cover,
+                        viewport: size,
+                        presentsFrame: canKeepVideo && artworkLoader.hasPresentedFrame,
+                        reduceTransparency: reduceTransparency,
+                        excludesStatusBarBlur: layout != nil,
+                        tuning: .calibratedDefault,
+                        backgroundDimming: configuration.backgroundDimming ?? 0.16
+                    )
+                } else {
+                    return .inline(
+                        frame: inlineFrame,
+                        visible: showsInlineCover && (currentStillFrame != nil || showsInlineVideo),
+                        presentsFrame: showsInlineVideo && artworkLoader.hasPresentedFrame,
+                        radius: configuration.artworkCornerRadius ?? (tabletCover != nil || AppleMusicLyricsLayoutMetrics.usesTabletColumns(in: size)
+                            ? 14 : configuration.showLyrics ? 11 : 12),
+                        dimming: (configuration.backgroundMode?.isAppleBackdrop == true) ? 0 : (configuration.backgroundDimming ?? 0.16)
+                    )
+                }
+            }()
             let video: AnimatedArtwork? = canKeepVideo ? {
                 var value = immersiveVideo(item)
                 if !immersive && !showsInlineVideo { value.active = false }
