@@ -47,7 +47,8 @@ struct ImmersiveLyricsLayout: Equatable {
     static func resolve(viewport: CGSize, artwork: CGSize, informationHeight: CGFloat,
                         bottomInset: CGFloat, isVideo: Bool = false,
                         informationTextBottom: CGFloat? = nil,
-                        artworkAdjustment: ImmersiveArtworkLayerAdjustment = .init()) -> Self {
+                        artworkAdjustment: ImmersiveArtworkLayerAdjustment = .init(),
+                        spansFullWidth: Bool = false) -> Self {
         let width = max(1, viewport.width), height = max(1, viewport.height)
         let inset = min(44, max(20, width * 30 / 402))
         let infoHeight = informationHeight.isFinite ? max(44, informationHeight) : 64
@@ -60,25 +61,42 @@ struct ImmersiveLyricsLayout: Equatable {
         // viewport instead of reducing controls or the canvas to zero height.
         let maximumCoverHeight = max(80, availableCover)
         let cover: CGRect
-        if isVideo {
-            // Match the existing lyrics-hidden immersive page. Reserving lyric
-            // space must not shrink a playing video into a narrow inset card.
-            // An overflowing information/lyric region can scroll below it.
-            cover = AMLLImmersiveArtworkGeometry.frame(viewport: CGSize(width: width, height: height), video: source)
+        let visibleCover: CGRect
+        let overlaysArtwork: Bool
+        let informationTop: CGFloat
+        let minimumLyrics: CGFloat
+        if spansFullWidth {
+            let scaledHeight = min(height, width * source.height / source.width)
+            cover = CGRect(x: 0, y: 0, width: width, height: scaledHeight)
+            visibleCover = artworkAdjustment.validated().frame(cover)
+            let overflowsBelow = visibleCover.maxY + 16 + infoHeight + standardMinimumLyrics > height - safeBottom
+            overlaysArtwork = (overflowsBelow || (isVideo && source.height > source.width))
+                && infoHeight + 32 <= visibleCover.height
+            let rawInformationTop = overlaysArtwork ? max(0, visibleCover.maxY - infoHeight / 2) : visibleCover.maxY + 16
+            minimumLyrics = overlaysArtwork ? max(220, height * 0.28) : standardMinimumLyrics
+            let maxInfoTop = max(0, height - safeBottom - minimumLyrics - infoHeight)
+            informationTop = min(rawInformationTop, maxInfoTop)
         } else {
-            let scale = min(width / source.width, maximumCoverHeight / source.height)
-            cover = CGRect(x: (width - source.width * scale) / 2, y: 0,
-                           width: source.width * scale, height: source.height * scale)
+            if isVideo {
+                // Match the existing lyrics-hidden immersive page. Reserving lyric
+                // space must not shrink a playing video into a narrow inset card.
+                // An overflowing information/lyric region can scroll below it.
+                cover = AMLLImmersiveArtworkGeometry.frame(viewport: CGSize(width: width, height: height), video: source)
+            } else {
+                let scale = min(width / source.width, maximumCoverHeight / source.height)
+                cover = CGRect(x: (width - source.width * scale) / 2, y: 0,
+                               width: source.width * scale, height: source.height * scale)
+            }
+            visibleCover = AMLLImmersiveArtworkGeometry.fittedFrame(container: artworkAdjustment.validated().frame(cover), source: source)
+            overlaysArtwork = isVideo && source.height > source.width && infoHeight + 32 <= visibleCover.height
+            informationTop = overlaysArtwork ? max(0, visibleCover.maxY - infoHeight / 2) : visibleCover.maxY + 16
+            minimumLyrics = overlaysArtwork ? max(160, height * 0.25) : standardMinimumLyrics
         }
-        let visibleCover = AMLLImmersiveArtworkGeometry.fittedFrame(container: artworkAdjustment.validated().frame(cover), source: source)
-        let overlaysArtwork = isVideo && source.height > source.width && infoHeight + 32 <= visibleCover.height
-        let informationTop = overlaysArtwork ? max(0, visibleCover.maxY - infoHeight / 2) : visibleCover.maxY + 16
         let information = CGRect(x: inset, y: informationTop, width: max(1, width - inset * 2), height: infoHeight)
         // The native canvas owns a 64pt fade from this upper edge. Measure the
         // text block so the fade starts at the artist, even beside taller buttons.
         let textBottom = informationTextBottom.flatMap { $0.isFinite ? min(infoHeight, max(0, $0)) : nil } ?? infoHeight
         let top = information.minY + textBottom
-        let minimumLyrics = overlaysArtwork ? max(160, height * 0.25) : standardMinimumLyrics
         let lyrics = CGRect(x: 0, y: top, width: width, height: max(minimumLyrics, height - safeBottom - top))
         let contentHeight = lyrics.maxY + safeBottom
         return Self(cover: cover, visibleCover: visibleCover, information: information, lyrics: lyrics,

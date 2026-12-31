@@ -12,21 +12,78 @@ enum TabletImmersiveEdge: CaseIterable, Hashable, Sendable {
     case right
 }
 
-/// Pure geometry and 2D blur-ramp profile for iPad `regularExtended` immersive
-/// artwork with mirror reflections and variable blur extending on all four edges.
+/// All 8 surrounding tiles of a 3×3 mirror grid around the primary cover.
+enum TabletImmersiveMirrorTile: CaseIterable, Hashable, Sendable {
+    case topLeft
+    case top
+    case topRight
+    case left
+    case right
+    case bottomLeft
+    case bottom
+    case bottomRight
+
+    var offset: (dx: Int, dy: Int) {
+        switch self {
+        case .topLeft: (-1, -1)
+        case .top: (0, -1)
+        case .topRight: (1, -1)
+        case .left: (-1, 0)
+        case .right: (1, 0)
+        case .bottomLeft: (-1, 1)
+        case .bottom: (0, 1)
+        case .bottomRight: (1, 1)
+        }
+    }
+
+    var flipTransform: CGAffineTransform {
+        let delta = offset
+        return CGAffineTransform(
+            scaleX: delta.dx == 0 ? 1 : -1,
+            y: delta.dy == 0 ? 1 : -1
+        )
+    }
+
+    func frame(around cover: CGRect) -> CGRect {
+        let delta = offset
+        return CGRect(
+            x: cover.minX + CGFloat(delta.dx) * cover.width,
+            y: cover.minY + CGFloat(delta.dy) * cover.height,
+            width: cover.width,
+            height: cover.height
+        )
+    }
+}
+
+/// Pure geometry and 2D blur/reflection-ramp profile for iPad `regularExtended` immersive
+/// artwork with 100% seamless 8-tile mirror reflections and variable blur on all edges.
 struct TabletImmersiveEdgeProfile: Equatable, Sendable {
-    static let defaultBlurRadius: CGFloat = 22
-    static let defaultSeamOverlap: CGFloat = 20
+    static let defaultBlurRadius: CGFloat = 24
+    static let reflectionOpacity: CGFloat = 1.0
 
     let visibleCover: CGRect
     let viewport: CGSize
     let showsLyrics: Bool
     let rtl: Bool
     var blurRadius: CGFloat = Self.defaultBlurRadius
-    var topFadeSpan: CGFloat
-    var bottomFadeSpan: CGFloat
-    var leftFadeSpan: CGFloat
-    var rightFadeSpan: CGFloat
+    var topReflectionSpan: CGFloat
+    var bottomReflectionSpan: CGFloat
+    var leftReflectionSpan: CGFloat
+    var rightReflectionSpan: CGFloat
+
+    static func pixelAlignedCover(_ rect: CGRect, scale: CGFloat) -> CGRect {
+        let s = max(1, scale.isFinite ? scale : 1)
+        let minX = (rect.minX * s).rounded() / s
+        let minY = (rect.minY * s).rounded() / s
+        let maxX = (rect.maxX * s).rounded() / s
+        let maxY = (rect.maxY * s).rounded() / s
+        return CGRect(
+            x: minX,
+            y: minY,
+            width: max(1 / s, maxX - minX),
+            height: max(1 / s, maxY - minY)
+        )
+    }
 
     static func resolve(
         visibleCover: CGRect,
@@ -37,91 +94,115 @@ struct TabletImmersiveEdgeProfile: Equatable, Sendable {
     ) -> Self {
         let w = max(1, viewport.width)
         let h = max(1, viewport.height)
-        let topSpan = max(44, visibleCover.minY + 32)
-        let bottomSpan = max(180, h - visibleCover.maxY + 48)
-        let leadingSpan = max(52, visibleCover.minX + 36)
-        let trailingSpan: CGFloat
+        let maxH = max(1, visibleCover.height)
+        let maxW = max(1, visibleCover.width)
+        let topSpan = min(maxH, max(24, visibleCover.minY * 1.15))
+        let bottomSpan = min(maxH, max(160, h - visibleCover.maxY))
+        let leftSpan: CGFloat
+        let rightSpan: CGFloat
         if showsLyrics {
-            let rightEdge = rtl ? visibleCover.minX : visibleCover.maxX
-            let distanceFromEdge = rtl ? rightEdge : (w * 0.56 - rightEdge)
-            trailingSpan = max(120, min(w * 0.22, max(0, distanceFromEdge) + 96))
+            let leadingEdge = rtl ? (w - visibleCover.maxX) : visibleCover.minX
+            let leadingSpan = min(maxW, max(32, leadingEdge * 1.15))
+            let gapToLyrics = rtl ? max(0, visibleCover.minX - w * 0.46) : max(0, w * 0.54 - visibleCover.maxX)
+            let trailingSpan = min(maxW, max(120, min(w * 0.20, gapToLyrics + 110)))
+            leftSpan = rtl ? trailingSpan : leadingSpan
+            rightSpan = rtl ? leadingSpan : trailingSpan
         } else {
-            let rightGap = w - visibleCover.maxX
-            trailingSpan = max(72, min(w * 0.16, max(0, rightGap) + 40))
+            let sideGap = max(0, min(visibleCover.minX, w - visibleCover.maxX))
+            let sideSpan = min(maxW, max(80, min(w * 0.22, sideGap * 0.88)))
+            leftSpan = sideSpan
+            rightSpan = sideSpan
         }
-        let leftSpan = rtl && showsLyrics ? trailingSpan : leadingSpan
-        let rightSpan = rtl && showsLyrics ? leadingSpan : trailingSpan
         return Self(
             visibleCover: visibleCover,
             viewport: CGSize(width: w, height: h),
             showsLyrics: showsLyrics,
             rtl: rtl,
             blurRadius: blurRadius.isFinite ? max(0, blurRadius) : Self.defaultBlurRadius,
-            topFadeSpan: topSpan,
-            bottomFadeSpan: bottomSpan,
-            leftFadeSpan: leftSpan,
-            rightFadeSpan: rightSpan
+            topReflectionSpan: topSpan,
+            bottomReflectionSpan: bottomSpan,
+            leftReflectionSpan: leftSpan,
+            rightReflectionSpan: rightSpan
         )
     }
 
     var coreRect: CGRect {
-        let insetX = min(visibleCover.width * 0.14, 34)
-        let insetY = min(visibleCover.height * 0.14, 34)
-        let rightBias = showsLyrics && !rtl ? min(visibleCover.width * 0.08, 28) : 0
-        let leftBias = showsLyrics && rtl ? min(visibleCover.width * 0.08, 28) : 0
-        let bottomBias = min(visibleCover.height * 0.08, 28)
-        let minX = visibleCover.minX + insetX + leftBias
-        let maxX = visibleCover.maxX - insetX - rightBias
-        let minY = visibleCover.minY + insetY
-        let maxY = visibleCover.maxY - insetY - bottomBias
+        let sideInset = min(visibleCover.width * 0.055, 20)
+        let topInset = min(visibleCover.height * 0.045, 16)
+        let bottomInset = min(visibleCover.height * 0.10, 30)
+        let rightBias = showsLyrics && !rtl ? min(visibleCover.width * 0.05, 18) : 0
+        let leftBias = showsLyrics && rtl ? min(visibleCover.width * 0.05, 18) : 0
+        let minX = visibleCover.minX + sideInset + leftBias
+        let maxX = visibleCover.maxX - sideInset - rightBias
+        let minY = visibleCover.minY + topInset
+        let maxY = visibleCover.maxY - bottomInset
         let safeMaxX = max(minX + 1, maxX)
         let safeMaxY = max(minY + 1, maxY)
         return CGRect(x: minX, y: minY, width: safeMaxX - minX, height: safeMaxY - minY)
     }
 
-    var coverFeatherInsets: (x: CGFloat, y: CGFloat) {
-        let overlap = min(Self.defaultSeamOverlap, min(visibleCover.width, visibleCover.height) * 0.25)
-        return (
-            x: max(10, min(overlap, visibleCover.width * 0.1)),
-            y: max(10, min(overlap, visibleCover.height * 0.1))
-        )
+    func tileFrame(for tile: TabletImmersiveMirrorTile) -> CGRect {
+        tile.frame(around: visibleCover)
     }
 
     func reflectionFrame(for edge: TabletImmersiveEdge) -> CGRect {
-        let overlap = min(Self.defaultSeamOverlap, min(visibleCover.width, visibleCover.height) * 0.25)
         switch edge {
         case .top:
-            let bottom = min(viewport.height, visibleCover.minY + overlap)
-            return CGRect(x: visibleCover.minX, y: 0, width: max(1, visibleCover.width), height: max(1, bottom))
-        case .bottom:
-            let top = max(0, visibleCover.maxY - overlap)
             return CGRect(
                 x: visibleCover.minX,
-                y: top,
+                y: 0,
                 width: max(1, visibleCover.width),
-                height: max(1, viewport.height - top)
+                height: max(0, visibleCover.minY)
+            )
+        case .bottom:
+            let bottom = min(viewport.height, visibleCover.maxY + bottomReflectionSpan)
+            return CGRect(
+                x: visibleCover.minX,
+                y: visibleCover.maxY,
+                width: max(1, visibleCover.width),
+                height: max(0, bottom - visibleCover.maxY)
             )
         case .left:
-            let right = min(viewport.width, visibleCover.minX + overlap)
-            return CGRect(x: 0, y: visibleCover.minY, width: max(1, right), height: max(1, visibleCover.height))
-        case .right:
-            let left = max(0, visibleCover.maxX - overlap)
-            let right = min(viewport.width, visibleCover.maxX + rightFadeSpan)
             return CGRect(
-                x: left,
+                x: 0,
                 y: visibleCover.minY,
-                width: max(1, right - left),
+                width: max(0, visibleCover.minX),
+                height: max(1, visibleCover.height)
+            )
+        case .right:
+            let right = min(viewport.width, visibleCover.maxX + rightReflectionSpan)
+            return CGRect(
+                x: visibleCover.maxX,
+                y: visibleCover.minY,
+                width: max(0, right - visibleCover.maxX),
                 height: max(1, visibleCover.height)
             )
         }
     }
 
+    func reflectionOpacity(at point: CGPoint) -> CGFloat {
+        let c = visibleCover
+        let uLeft = point.x < c.minX ? (c.minX - point.x) / max(1, leftReflectionSpan) : 0
+        let uRight = point.x > c.maxX ? (point.x - c.maxX) / max(1, rightReflectionSpan) : 0
+        let uTop = point.y < c.minY ? (c.minY - point.y) / max(1, topReflectionSpan) : 0
+        let uBottom = point.y > c.maxY ? (point.y - c.maxY) / max(1, bottomReflectionSpan) : 0
+        let u = hypot(max(uLeft, uRight), max(uTop, uBottom))
+        if u <= 0.16 { return Self.reflectionOpacity }
+        if u >= 1.0 { return 0 }
+        let t = (u - 0.16) / 0.84
+        return Self.reflectionOpacity * (1 - t * t * (3 - 2 * t))
+    }
+
     func blurStrength(at point: CGPoint) -> CGFloat {
         let core = coreRect
-        let topEnd = max(0, visibleCover.minY - topFadeSpan * 0.35)
-        let bottomEnd = min(viewport.height, visibleCover.maxY + bottomFadeSpan * 0.45)
-        let leftEnd = max(0, visibleCover.minX - leftFadeSpan * 0.35)
-        let rightEnd = min(viewport.width, visibleCover.maxX + rightFadeSpan * 0.55)
+        let topEnd = -max(8, visibleCover.minY * 0.18)
+        let bottomEnd = min(viewport.height, visibleCover.maxY + bottomReflectionSpan * 0.65)
+        let leftEnd = rtl && showsLyrics
+            ? max(0, visibleCover.minX - leftReflectionSpan * 0.75)
+            : -max(8, visibleCover.minX * 0.18)
+        let rightEnd = !rtl && showsLyrics
+            ? min(viewport.width, visibleCover.maxX + rightReflectionSpan * 0.75)
+            : viewport.width + max(8, (viewport.width - visibleCover.maxX) * 0.18)
 
         let topT = point.y < core.minY ? Self.smoothstep((core.minY - point.y) / max(1, core.minY - topEnd)) : 0
         let bottomT = point.y > core.maxY
@@ -135,15 +216,8 @@ struct TabletImmersiveEdgeProfile: Equatable, Sendable {
     }
 
     func scrimFrame() -> CGRect {
-        let top = viewport.height * 0.56
-        let height = max(1, viewport.height - top)
-        if showsLyrics {
-            let width = min(viewport.width * 0.58, max(visibleCover.maxX + 48, viewport.width * 0.5))
-            let x = rtl ? max(0, viewport.width - width) : 0
-            return CGRect(x: x, y: top, width: width, height: height)
-        }
-        let width = min(viewport.width, max(visibleCover.width + 120, viewport.width * 0.62))
-        return CGRect(x: (viewport.width - width) / 2, y: top, width: width, height: height)
+        let top = viewport.height * 0.60
+        return CGRect(x: 0, y: top, width: viewport.width, height: max(1, viewport.height - top))
     }
 
     private static func smoothstep(_ progress: CGFloat) -> CGFloat {
@@ -152,7 +226,7 @@ struct TabletImmersiveEdgeProfile: Equatable, Sendable {
     }
 }
 
-/// Compact 2D RGBA8 mask builders for `CAFilter("variableBlur")` and soft 4-edge cover feathering.
+/// Compact 2D RGBA8 mask builders for `CAFilter("variableBlur")` and 2D radial reflection fade.
 enum TabletImmersiveVariableBlurMask {
     static func make(profile: TabletImmersiveEdgeProfile, resolution: Int = 96) -> CGImage? {
         let size = max(4, resolution)
@@ -161,6 +235,16 @@ enum TabletImmersiveVariableBlurMask {
             let x = (CGFloat(col) + 0.5) / CGFloat(size) * profile.viewport.width
             let y = (CGFloat(row) + 0.5) / CGFloat(size) * profile.viewport.height
             return profile.blurStrength(at: CGPoint(x: x, y: y))
+        }
+    }
+
+    static func makeReflectionMask(profile: TabletImmersiveEdgeProfile, resolution: Int = 128) -> CGImage? {
+        let size = max(4, resolution)
+        guard profile.viewport.width > 0, profile.viewport.height > 0 else { return nil }
+        return makeRGBAImage(width: size, height: size) { col, row in
+            let x = (CGFloat(col) + 0.5) / CGFloat(size) * profile.viewport.width
+            let y = (CGFloat(row) + 0.5) / CGFloat(size) * profile.viewport.height
+            return profile.reflectionOpacity(at: CGPoint(x: x, y: y))
         }
     }
 
@@ -447,8 +531,8 @@ final class TabletImmersiveBlurView: UIVisualEffectView {
 }
 
 /// iPad `regularExtended` immersive artwork surface: full-screen dynamic backdrop,
-/// single shared-player cover mirrored smoothly onto all four edges (top, bottom,
-/// left, right), 2D variable blur haze, and a subtle bottom readability scrim.
+/// pixel-aligned primary cover surrounded by an 8-tile 100% mirror grid fading
+/// radially outward, 2D variable blur haze, and a full-width subtle bottom scrim.
 struct TabletImmersiveArtworkView: UIViewRepresentable {
     let video: AnimatedArtwork?
     let visibleCover: CGRect
@@ -483,85 +567,37 @@ struct TabletImmersiveArtworkView: UIViewRepresentable {
 
     static func dismantleUIView(_ view: Surface, coordinator _: ()) { view.dismantle() }
 
-    final class EdgeReflectionView: UIView {
-        let edge: TabletImmersiveEdge
-        let contentView = UIView()
+    final class MirrorTileView: UIView {
+        let tile: TabletImmersiveMirrorTile
         let videoView = ImmersiveArtworkMedia.ReflectionPlayerView()
         let stillView = UIImageView()
-        let fadeMask = CAGradientLayer()
 
-        init(edge: TabletImmersiveEdge) {
-            self.edge = edge
+        init(tile: TabletImmersiveMirrorTile) {
+            self.tile = tile
             super.init(frame: .zero)
             isOpaque = false
             isUserInteractionEnabled = false
             isAccessibilityElement = false
             clipsToBounds = true
 
-            contentView.isOpaque = false
-            contentView.isUserInteractionEnabled = false
-            addSubview(contentView)
-
-            let flip: CGAffineTransform
-            switch edge {
-            case .top, .bottom:
-                flip = CGAffineTransform(scaleX: 1, y: -1)
-            case .left, .right:
-                flip = CGAffineTransform(scaleX: -1, y: 1)
-            }
-            videoView.transform = flip
-            stillView.contentMode = .scaleAspectFit
-            stillView.transform = flip
-            contentView.addSubview(videoView)
-            contentView.addSubview(stillView)
-
-            let stops = ArtworkReflectionStyle.fadeStops
-            fadeMask.colors = stops.map { UIColor(white: 1, alpha: CGFloat($0.alpha * 0.92)).cgColor }
-            fadeMask.locations = stops.map { NSNumber(value: $0.location) }
-            switch edge {
-            case .top:
-                fadeMask.startPoint = CGPoint(x: 0.5, y: 1)
-                fadeMask.endPoint = CGPoint(x: 0.5, y: 0)
-            case .bottom:
-                fadeMask.startPoint = CGPoint(x: 0.5, y: 0)
-                fadeMask.endPoint = CGPoint(x: 0.5, y: 1)
-            case .left:
-                fadeMask.startPoint = CGPoint(x: 1, y: 0.5)
-                fadeMask.endPoint = CGPoint(x: 0, y: 0.5)
-            case .right:
-                fadeMask.startPoint = CGPoint(x: 0, y: 0.5)
-                fadeMask.endPoint = CGPoint(x: 1, y: 0.5)
-            }
-            layer.mask = fadeMask
+            videoView.playerLayer.videoGravity = .resize
+            stillView.contentMode = .scaleToFill
+            addSubview(videoView)
+            addSubview(stillView)
+            transform = tile.flipTransform
         }
 
         required init?(coder _: NSCoder) { nil }
 
-        func layoutReflection(frame: CGRect, cover: CGRect) {
-            self.frame = frame
-            fadeMask.frame = bounds
-            contentView.frame = bounds
-
-            let localCenterX: CGFloat
-            let localCenterY: CGFloat
-            switch edge {
-            case .top:
-                localCenterX = cover.midX - frame.minX
-                localCenterY = (cover.minY - frame.minY) - cover.height / 2
-            case .bottom:
-                localCenterX = cover.midX - frame.minX
-                localCenterY = (cover.maxY - frame.minY) + cover.height / 2
-            case .left:
-                localCenterX = (cover.minX - frame.minX) - cover.width / 2
-                localCenterY = cover.midY - frame.minY
-            case .right:
-                localCenterX = (cover.maxX - frame.minX) + cover.width / 2
-                localCenterY = cover.midY - frame.minY
-            }
-            for media in [videoView, stillView] {
-                media.bounds = CGRect(origin: .zero, size: cover.size)
-                media.center = CGPoint(x: localCenterX, y: localCenterY)
-            }
+        func layoutTile(cover: CGRect) {
+            let delta = tile.offset
+            bounds = CGRect(origin: .zero, size: cover.size)
+            center = CGPoint(
+                x: cover.midX + CGFloat(delta.dx) * cover.width,
+                y: cover.midY + CGFloat(delta.dy) * cover.height
+            )
+            videoView.frame = bounds
+            stillView.frame = bounds
         }
     }
 
@@ -577,12 +613,14 @@ struct TabletImmersiveArtworkView: UIViewRepresentable {
 
         private let backgroundSurface = UIView()
         private let dimmingSurface = UIView()
-        private let reflectionPlanes: [EdgeReflectionView] = TabletImmersiveEdge.allCases.map {
-            EdgeReflectionView(edge: $0)
+        private let mediaStage = UIView()
+        private let reflectionContainer = UIView()
+        private let reflectionMaskView = UIImageView()
+        private let mirrorTiles: [MirrorTileView] = TabletImmersiveMirrorTile.allCases.map {
+            MirrorTileView(tile: $0)
         }
         private let coverPlane = UIView()
         private let stillSurface = UIImageView()
-        private let coverFeatherMask = UIImageView()
         private let blurSurface = TabletImmersiveBlurView()
         private let scrimSurface = UIView()
         private let scrimLayer = CAGradientLayer()
@@ -593,7 +631,7 @@ struct TabletImmersiveArtworkView: UIViewRepresentable {
         private var hasVideo = false
         private var configuredVideo = false
         private var appliedProfile: TabletImmersiveEdgeProfile?
-        private var appliedFeatherKey: String?
+        private var appliedReflectionMaskKey: String?
         private var outgoingView: UIView?
         private var outgoingRevision = 0
         private var dismantled = false
@@ -629,18 +667,29 @@ struct TabletImmersiveArtworkView: UIViewRepresentable {
             dimmingSurface.isUserInteractionEnabled = false
             addSubview(dimmingSurface)
 
-            for plane in reflectionPlanes {
-                addSubview(plane)
+            mediaStage.isOpaque = false
+            mediaStage.isUserInteractionEnabled = false
+            addSubview(mediaStage)
+
+            reflectionContainer.isOpaque = false
+            reflectionContainer.isUserInteractionEnabled = false
+            reflectionContainer.clipsToBounds = true
+            reflectionContainer.alpha = TabletImmersiveEdgeProfile.reflectionOpacity
+            reflectionMaskView.contentMode = .scaleToFill
+            reflectionMaskView.isUserInteractionEnabled = false
+            reflectionContainer.mask = reflectionMaskView
+            for tile in mirrorTiles {
+                reflectionContainer.addSubview(tile)
             }
+            mediaStage.addSubview(reflectionContainer)
 
             coverPlane.isOpaque = false
             coverPlane.isUserInteractionEnabled = false
-            stillSurface.contentMode = .scaleAspectFit
+            coverPlane.clipsToBounds = true
+            coverPlane.mask = nil
+            stillSurface.contentMode = .scaleToFill
             coverPlane.addSubview(stillSurface)
-            coverFeatherMask.contentMode = .scaleToFill
-            coverFeatherMask.isUserInteractionEnabled = false
-            coverPlane.mask = coverFeatherMask
-            addSubview(coverPlane)
+            mediaStage.addSubview(coverPlane)
 
             addSubview(blurSurface)
 
@@ -650,8 +699,8 @@ struct TabletImmersiveArtworkView: UIViewRepresentable {
             scrimLayer.endPoint = CGPoint(x: 0.5, y: 1)
             scrimLayer.colors = [
                 UIColor.black.withAlphaComponent(0.0).cgColor,
-                UIColor.black.withAlphaComponent(0.16).cgColor,
-                UIColor.black.withAlphaComponent(0.34).cgColor,
+                UIColor.black.withAlphaComponent(0.08).cgColor,
+                UIColor.black.withAlphaComponent(0.20).cgColor,
             ]
             scrimLayer.locations = [0, 0.45, 1]
             scrimSurface.layer.addSublayer(scrimLayer)
@@ -733,8 +782,8 @@ struct TabletImmersiveArtworkView: UIViewRepresentable {
                 stillFrame = state.still
                 let uiImage = state.still.map { UIImage(cgImage: $0.image) }
                 stillSurface.image = uiImage
-                for plane in reflectionPlanes {
-                    plane.stillView.image = uiImage
+                for tile in mirrorTiles {
+                    tile.stillView.image = uiImage
                 }
             }
 
@@ -756,8 +805,29 @@ struct TabletImmersiveArtworkView: UIViewRepresentable {
                 videoSurface.onFirstFrame = video.onFirstFrame
             }
 
+            let mediaSize: CGSize = {
+                if hasVideo, state.presentsFrame, let videoSize = storedVideoSurface?.currentVideoSize,
+                   videoSize.width.isFinite, videoSize.height.isFinite,
+                   videoSize.width > 0, videoSize.height > 0
+                {
+                    return videoSize
+                }
+                if let stillSize = stillFrame?.size,
+                   stillSize.width.isFinite, stillSize.height.isFinite,
+                   stillSize.width > 0, stillSize.height > 0
+                {
+                    return stillSize
+                }
+                return state.visibleCover.size
+            }()
+            let displayScale = window?.screen.scale ?? traitCollection.displayScale
+            let fitted = AMLLImmersiveArtworkGeometry.fittedFrame(container: state.visibleCover, source: mediaSize)
+            let actualCover = TabletImmersiveEdgeProfile.pixelAlignedCover(
+                fitted.isEmpty ? state.visibleCover : fitted,
+                scale: displayScale > 0 ? displayScale : 2
+            )
             let profile = TabletImmersiveEdgeProfile.resolve(
-                visibleCover: state.visibleCover,
+                visibleCover: actualCover,
                 viewport: bounds.size,
                 showsLyrics: state.showsLyrics,
                 rtl: state.rtl
@@ -774,39 +844,47 @@ struct TabletImmersiveArtworkView: UIViewRepresentable {
                     CGFloat(max(0, min(1, state.backgroundDimming)))
                 )
 
+                self.mediaStage.frame = self.bounds
+                self.reflectionContainer.frame = self.mediaStage.bounds
+                self.reflectionContainer.alpha = TabletImmersiveEdgeProfile.reflectionOpacity
+
                 self.coverPlane.frame = profile.visibleCover
+                self.coverPlane.mask = nil
                 self.storedVideoSurface?.frame = self.coverPlane.bounds
                 self.stillSurface.frame = self.coverPlane.bounds
                 self.stillSurface.isHidden = self.stillFrame == nil
                 self.stillSurface.alpha = self.hasVideo && state.presentsFrame ? 0 : 1
                 self.storedVideoSurface?.isHidden = !self.hasVideo
 
-                let insets = profile.coverFeatherInsets
-                let featherKey = "\(Int(profile.visibleCover.width))x\(Int(profile.visibleCover.height))-\(Int(insets.x))-\(Int(insets.y))"
-                if featherKey != self.appliedFeatherKey {
-                    self.appliedFeatherKey = featherKey
-                    if let cg = TabletImmersiveVariableBlurMask.makeCoverEdgeFeather(
-                        size: profile.visibleCover.size,
-                        insetX: insets.x,
-                        insetY: insets.y
-                    ) {
-                        self.coverFeatherMask.image = UIImage(cgImage: cg)
+                let presentsMedia = state.presentsFrame || self.stillFrame != nil
+                self.reflectionContainer.isHidden = !presentsMedia
+                for tile in self.mirrorTiles {
+                    let tileRect = profile.tileFrame(for: tile.tile)
+                    let intersects = presentsMedia && tileRect.intersects(self.bounds)
+                    tile.isHidden = !intersects
+                    tile.stillView.isHidden = self.stillFrame == nil
+                    tile.stillView.alpha = self.hasVideo && state.presentsFrame ? 0 : 1
+                    tile.videoView.isHidden = !self.hasVideo
+                    tile.layoutTile(cover: profile.visibleCover)
+                }
+
+                let maskKey = [
+                    Int((profile.visibleCover.minX * 2).rounded()),
+                    Int((profile.visibleCover.minY * 2).rounded()),
+                    Int((profile.visibleCover.width * 2).rounded()),
+                    Int((profile.visibleCover.height * 2).rounded()),
+                    Int((profile.viewport.width * 2).rounded()),
+                    Int((profile.viewport.height * 2).rounded()),
+                    profile.showsLyrics ? 1 : 0,
+                    profile.rtl ? 1 : 0,
+                ].map(String.init).joined(separator: ":")
+                if maskKey != self.appliedReflectionMaskKey {
+                    self.appliedReflectionMaskKey = maskKey
+                    if let cg = TabletImmersiveVariableBlurMask.makeReflectionMask(profile: profile) {
+                        self.reflectionMaskView.image = UIImage(cgImage: cg)
                     }
                 }
-                self.coverFeatherMask.frame = self.coverPlane.bounds
-
-                let presentsMedia = state.presentsFrame || self.stillFrame != nil
-                for plane in self.reflectionPlanes {
-                    plane.isHidden = !presentsMedia
-                    plane.stillView.isHidden = self.stillFrame == nil
-                    plane.stillView.alpha = self.hasVideo && state.presentsFrame ? 0 : 1
-                    plane.videoView.isHidden = !self.hasVideo
-                    plane.videoView.playerLayer.videoGravity = .resizeAspect
-                    plane.layoutReflection(
-                        frame: profile.reflectionFrame(for: plane.edge),
-                        cover: profile.visibleCover
-                    )
-                }
+                self.reflectionMaskView.frame = self.reflectionContainer.bounds
 
                 self.blurSurface.frame = self.bounds
                 self.blurSurface.configure(
@@ -835,22 +913,26 @@ struct TabletImmersiveArtworkView: UIViewRepresentable {
                     url: video.url,
                     active: video.active,
                     allowCellular: video.allowCellular,
-                    gravity: .resizeAspect,
+                    gravity: .resize,
                     fadesBottom: false
                 )
-                for plane in reflectionPlanes {
-                    videoSurface.attachReflection(to: plane.videoView.playerLayer)
+                for tile in mirrorTiles {
+                    if !tile.isHidden {
+                        videoSurface.attachReflection(to: tile.videoView.playerLayer)
+                    } else {
+                        videoSurface.detachReflection(tile.videoView.playerLayer)
+                    }
                 }
             } else if configuredVideo {
                 if let storedVideoSurface {
-                    for plane in reflectionPlanes {
-                        storedVideoSurface.detachReflection(plane.videoView.playerLayer)
+                    for tile in mirrorTiles {
+                        storedVideoSurface.detachReflection(tile.videoView.playerLayer)
                     }
                     storedVideoSurface.stop()
                     storedVideoSurface.removeFromSuperview()
                 }
-                for plane in reflectionPlanes {
-                    plane.videoView.playerLayer.player = nil
+                for tile in mirrorTiles {
+                    tile.videoView.playerLayer.player = nil
                 }
                 storedVideoSurface = nil
                 configuredVideo = false
@@ -860,13 +942,13 @@ struct TabletImmersiveArtworkView: UIViewRepresentable {
         private func triggerOutgoingCrossfade(reduceMotion: Bool) {
             clearOutgoing()
             guard !reduceMotion, window != nil else { return }
-            guard let snapshot = coverPlane.snapshotView(afterScreenUpdates: false) else { return }
-            snapshot.frame = coverPlane.bounds
+            guard let snapshot = mediaStage.snapshotView(afterScreenUpdates: false) else { return }
+            snapshot.frame = mediaStage.bounds
             snapshot.isUserInteractionEnabled = false
             outgoingRevision &+= 1
             let ticket = outgoingRevision
             outgoingView = snapshot
-            coverPlane.addSubview(snapshot)
+            mediaStage.addSubview(snapshot)
 
             CATransaction.begin()
             CATransaction.setDisableActions(true)
@@ -898,18 +980,18 @@ struct TabletImmersiveArtworkView: UIViewRepresentable {
             configuredURL = nil
             lastState = nil
             appliedProfile = nil
-            appliedFeatherKey = nil
+            appliedReflectionMaskKey = nil
             if let storedVideoSurface {
-                for plane in reflectionPlanes {
-                    storedVideoSurface.detachReflection(plane.videoView.playerLayer)
+                for tile in mirrorTiles {
+                    storedVideoSurface.detachReflection(tile.videoView.playerLayer)
                 }
                 storedVideoSurface.stop()
                 storedVideoSurface.removeFromSuperview()
             }
             storedVideoSurface = nil
-            for plane in reflectionPlanes {
-                plane.videoView.playerLayer.player = nil
-                plane.stillView.image = nil
+            for tile in mirrorTiles {
+                tile.videoView.playerLayer.player = nil
+                tile.stillView.image = nil
             }
             configuredVideo = false
             hasVideo = false

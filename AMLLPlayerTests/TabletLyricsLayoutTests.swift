@@ -285,24 +285,81 @@ final class TabletLyricsLayoutTests: XCTestCase {
         let cover = CGRect(x: 40, y: 60, width: 540, height: 640)
         let profile = TabletImmersiveEdgeProfile.resolve(visibleCover: cover, viewport: viewport, showsLyrics: true)
 
+        XCTAssertEqual(TabletImmersiveEdgeProfile.reflectionOpacity, 1.0, accuracy: 0.001)
         XCTAssertEqual(profile.blurStrength(at: CGPoint(x: profile.coreRect.midX, y: profile.coreRect.midY)), 0, accuracy: 0.001)
-        XCTAssertGreaterThan(profile.blurStrength(at: CGPoint(x: profile.coreRect.midX, y: 0)), 0.7)
-        XCTAssertGreaterThan(profile.blurStrength(at: CGPoint(x: profile.coreRect.midX, y: viewport.height)), 0.9)
-        XCTAssertGreaterThan(profile.blurStrength(at: CGPoint(x: 0, y: profile.coreRect.midY)), 0.7)
+        XCTAssertGreaterThan(profile.blurStrength(at: CGPoint(x: profile.coreRect.midX, y: 0)), 0.75)
+        XCTAssertGreaterThan(profile.blurStrength(at: CGPoint(x: profile.coreRect.midX, y: viewport.height)), 0.99)
+        XCTAssertGreaterThan(profile.blurStrength(at: CGPoint(x: 0, y: profile.coreRect.midY)), 0.75)
         XCTAssertGreaterThan(profile.blurStrength(at: CGPoint(x: viewport.width, y: profile.coreRect.midY)), 0.99)
 
+        // All 8 surrounding mirror tiles meet the primary cover edge-to-edge with zero gap and zero overlap.
+        XCTAssertEqual(TabletImmersiveMirrorTile.allCases.count, 8)
+        XCTAssertEqual(profile.tileFrame(for: .top).maxY, cover.minY, accuracy: 0.0001)
+        XCTAssertEqual(profile.tileFrame(for: .top).minX, cover.minX, accuracy: 0.0001)
+        XCTAssertEqual(profile.tileFrame(for: .bottom).minY, cover.maxY, accuracy: 0.0001)
+        XCTAssertEqual(profile.tileFrame(for: .bottom).minX, cover.minX, accuracy: 0.0001)
+        XCTAssertEqual(profile.tileFrame(for: .left).maxX, cover.minX, accuracy: 0.0001)
+        XCTAssertEqual(profile.tileFrame(for: .left).minY, cover.minY, accuracy: 0.0001)
+        XCTAssertEqual(profile.tileFrame(for: .right).minX, cover.maxX, accuracy: 0.0001)
+        XCTAssertEqual(profile.tileFrame(for: .right).minY, cover.minY, accuracy: 0.0001)
+        XCTAssertEqual(profile.tileFrame(for: .topLeft).maxX, cover.minX, accuracy: 0.0001)
+        XCTAssertEqual(profile.tileFrame(for: .topLeft).maxY, cover.minY, accuracy: 0.0001)
+        XCTAssertEqual(profile.tileFrame(for: .topRight).minX, cover.maxX, accuracy: 0.0001)
+        XCTAssertEqual(profile.tileFrame(for: .topRight).maxY, cover.minY, accuracy: 0.0001)
+        XCTAssertEqual(profile.tileFrame(for: .bottomLeft).maxX, cover.minX, accuracy: 0.0001)
+        XCTAssertEqual(profile.tileFrame(for: .bottomLeft).minY, cover.maxY, accuracy: 0.0001)
+        XCTAssertEqual(profile.tileFrame(for: .bottomRight).minX, cover.maxX, accuracy: 0.0001)
+        XCTAssertEqual(profile.tileFrame(for: .bottomRight).minY, cover.maxY, accuracy: 0.0001)
+
+        // Reflection opacity is 100% along all 4 edges & 4 corners and decays monotonically outward.
+        for point in [
+            CGPoint(x: cover.midX, y: cover.minY),
+            CGPoint(x: cover.midX, y: cover.maxY),
+            CGPoint(x: cover.minX, y: cover.midY),
+            CGPoint(x: cover.maxX, y: cover.midY),
+            CGPoint(x: cover.minX, y: cover.minY),
+            CGPoint(x: cover.maxX, y: cover.minY),
+            CGPoint(x: cover.minX, y: cover.maxY),
+            CGPoint(x: cover.maxX, y: cover.maxY),
+        ] {
+            XCTAssertEqual(profile.reflectionOpacity(at: point), 1.0, accuracy: 0.0001)
+        }
+        XCTAssertGreaterThan(profile.reflectionOpacity(at: CGPoint(x: cover.midX, y: cover.minY - 12)),
+                             profile.reflectionOpacity(at: CGPoint(x: cover.midX, y: cover.minY - 40)))
+        XCTAssertEqual(profile.reflectionOpacity(at: CGPoint(x: cover.midX, y: cover.minY - profile.topReflectionSpan)), 0, accuracy: 0.001)
+        XCTAssertEqual(profile.reflectionOpacity(at: CGPoint(x: cover.maxX + profile.rightReflectionSpan, y: cover.midY)), 0, accuracy: 0.001)
+
+        // Compact top bands (24 pt and 36.8 pt) preserve >= 80% reflection 10 pt above the top seam.
+        for topY in [CGFloat(24), CGFloat(36.8)] {
+            let compactCover = CGRect(x: 30, y: topY, width: 520, height: 520)
+            let compactProfile = TabletImmersiveEdgeProfile.resolve(
+                visibleCover: compactCover,
+                viewport: CGSize(width: 1210, height: 834),
+                showsLyrics: true
+            )
+            XCTAssertGreaterThanOrEqual(
+                compactProfile.reflectionOpacity(at: CGPoint(x: compactCover.midX, y: topY - 10)),
+                0.80
+            )
+        }
+
+        // Zero-overlap edge reflection frames and full-viewport scrim width (no vertical cut line).
         let top = profile.reflectionFrame(for: .top)
         let bottom = profile.reflectionFrame(for: .bottom)
         let left = profile.reflectionFrame(for: .left)
         let right = profile.reflectionFrame(for: .right)
         XCTAssertEqual(top.minY, 0, accuracy: 0.001)
-        XCTAssertGreaterThan(top.maxY, cover.minY)
-        XCTAssertLessThan(bottom.minY, cover.maxY)
+        XCTAssertEqual(top.maxY, cover.minY, accuracy: 0.001)
+        XCTAssertEqual(bottom.minY, cover.maxY, accuracy: 0.001)
         XCTAssertEqual(bottom.maxY, viewport.height, accuracy: 0.001)
         XCTAssertEqual(left.minX, 0, accuracy: 0.001)
-        XCTAssertGreaterThan(left.maxX, cover.minX)
-        XCTAssertLessThan(right.minX, cover.maxX)
+        XCTAssertEqual(left.maxX, cover.minX, accuracy: 0.001)
+        XCTAssertEqual(right.minX, cover.maxX, accuracy: 0.001)
         XCTAssertGreaterThan(right.maxX, cover.maxX + 100)
+
+        let scrim = profile.scrimFrame()
+        XCTAssertEqual(scrim.minX, 0, accuracy: 0.001)
+        XCTAssertEqual(scrim.width, viewport.width, accuracy: 0.001)
     }
 
     func testTabletImmersiveVariableBlurMaskGeneratesValid2DAlphaImage() throws {
@@ -323,12 +380,20 @@ final class TabletLyricsLayoutTests: XCTestCase {
         XCTAssertGreaterThan(sampleAlpha(coreCol, 0), 180)
         XCTAssertGreaterThan(sampleAlpha(coreCol, 63), 240)
 
-        let feather = try XCTUnwrap(
-            TabletImmersiveVariableBlurMask.makeCoverEdgeFeather(size: cover.size, insetX: 20, insetY: 20, resolution: 64)
+        let reflectionMask = try XCTUnwrap(
+            TabletImmersiveVariableBlurMask.makeReflectionMask(profile: profile, resolution: 64)
         )
-        let fBytes = try XCTUnwrap(feather.dataProvider?.data as Data?)
-        XCTAssertEqual(fBytes[(32 * 64 + 32) * 4 + 3], 255)
-        XCTAssertLessThan(fBytes[3], 64)
+        XCTAssertEqual(reflectionMask.width, 64)
+        XCTAssertEqual(reflectionMask.height, 64)
+        let rBytes = try XCTUnwrap(reflectionMask.dataProvider?.data as Data?)
+        let rAlpha: (Int, Int) -> UInt8 = { col, row in rBytes[(row * 64 + col) * 4 + 3] }
+        let seamCol = min(63, max(0, Int((cover.maxX / viewport.width) * 64)))
+        let seamRow = min(63, max(0, Int((cover.minY / viewport.height) * 64)))
+        XCTAssertEqual(rAlpha(coreCol, coreRow), 255)
+        XCTAssertEqual(rAlpha(seamCol, coreRow), 255)
+        XCTAssertEqual(rAlpha(coreCol, seamRow), 255)
+        XCTAssertLessThan(rAlpha(63, coreRow), 10)
+        XCTAssertLessThan(rAlpha(63, 0), 10)
     }
 
     func testTabletPortraitImmersiveLayoutAndFeatherBounds() {
@@ -344,6 +409,26 @@ final class TabletLyricsLayoutTests: XCTestCase {
         let ordinaryFeather = portrait.typography.blossomFeather(height: Double(portrait.lyrics.height), alternate: false)
         XCTAssertEqual(ordinaryFeather.top.lowerBound, 0, accuracy: 0.001)
         XCTAssertEqual(ordinaryFeather.bottom.upperBound, Double(portrait.lyrics.height), accuracy: 0.001)
+
+        // Full-width iPad portrait immersive covers touch both left and right edges for 1:1 and 3:4 art.
+        for viewport in [CGSize(width: 834, height: 1194), CGSize(width: 1032, height: 1376)] {
+            for aspect in [CGSize(width: 1, height: 1), CGSize(width: 3, height: 4)] {
+                for isVideo in [false, true] {
+                    let resolved = ImmersiveLyricsLayout.resolve(
+                        viewport: viewport,
+                        artwork: aspect,
+                        informationHeight: 64,
+                        bottomInset: 58,
+                        isVideo: isVideo,
+                        spansFullWidth: true
+                    )
+                    XCTAssertEqual(resolved.cover.minX, 0, accuracy: 0.001)
+                    XCTAssertEqual(resolved.cover.width, viewport.width, accuracy: 0.001)
+                    XCTAssertGreaterThanOrEqual(resolved.information.minY, 0)
+                    XCTAssertLessThanOrEqual(resolved.lyrics.maxY, viewport.height - 58 + 0.5)
+                }
+            }
+        }
 
         // Confirm `ImmersiveLyricsLayout.isEnabled` stays false for iPad as existing tests require.
         var config = LyricsRenderConfiguration.amllDefault

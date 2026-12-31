@@ -80,6 +80,7 @@ struct AnimatedArtwork: UIViewRepresentable {
         private var generation = UUID()
 
         var activePlayer: AVPlayer { player }
+        var currentVideoSize: CGSize { reportedVideoSize }
 
         func attachReflection(to reflectionLayer: AVPlayerLayer) {
             if reflectionLayer.player !== player {
