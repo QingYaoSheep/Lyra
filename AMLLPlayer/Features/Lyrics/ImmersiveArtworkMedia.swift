@@ -50,12 +50,12 @@ struct ImmersiveArtworkMedia: UIViewRepresentable {
                               excludesStatusBarBlur: Bool = false,
                               tuning: ImmersiveArtworkComposition = .calibratedDefault,
                               backgroundDimming: Double = ImmersiveArtworkPreset.dimmingOpacity,
-                              blurJunctionCover: CGRect? = nil) -> Self {
+                              overrideBlurProfile: ImmersiveBackgroundBlurProfile? = nil) -> Self {
             let tuning = tuning.enablingReflection()
             let video = AMLLImmersiveArtworkGeometry.fittedFrame(container: tuning[.video].frame(cover), source: cover.size)
-            let blurAnchor = blurJunctionCover ?? video
-            let profile = ImmersiveBackgroundBlurProfile.extendingBackground(video: blurAnchor, viewport: viewport,
-                                                                             adjustment: tuning[.transition])
+            let profile = overrideBlurProfile
+                ?? ImmersiveBackgroundBlurProfile.extendingBackground(video: video, viewport: viewport,
+                                                                      adjustment: tuning[.transition])
             let effectiveDimming = tuning.layers[ImmersiveArtworkLayer.dimming.rawValue] == nil
                 ? backgroundDimming : tuning[.dimming].opacity
             return .init(video: video,
@@ -68,7 +68,7 @@ struct ImmersiveArtworkMedia: UIViewRepresentable {
                          tuning: tuning,
                          background: tuning[.background].frame(CGRect(origin: .zero, size: viewport)),
                          dimming: tuning[.dimming].frame(CGRect(origin: .zero, size: viewport)),
-                         bottomFade: tuning[.bottomFade].frame(AMLLImmersiveArtworkGeometry.bottomFadeFrame(video: blurAnchor, viewport: viewport)),
+                         bottomFade: tuning[.bottomFade].frame(AMLLImmersiveArtworkGeometry.bottomFadeFrame(video: video, viewport: viewport)),
                          cornerRadius: cornerRadius,
                          pageOpacity: opacity,
                          videoCornerRadius: 0,

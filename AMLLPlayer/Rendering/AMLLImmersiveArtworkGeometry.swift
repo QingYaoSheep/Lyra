@@ -154,6 +154,20 @@ struct ImmersiveBackgroundBlurProfile: Equatable, Sendable {
                      fullStrengthY: fullStrengthY)
     }
 
+    /// Dedicated iPad Portrait (`.regular`) blur ramp anchored right above the
+    /// cover seam / overlaid song header so wide tablet viewports never pull the
+    /// blur hundreds of points up into the clear upper artwork.
+    static func tabletPortrait(cover: CGRect, information: CGRect, viewport: CGSize) -> Self {
+        guard viewport.width > 0, viewport.height > 0 else { return .init(frame: .zero, fullStrengthY: 0) }
+        let top = min(viewport.height, max(0, min(cover.maxY - 56, information.minY - 24)))
+        let junction = min(cover.maxY, information.maxY + 32)
+        let fullStrengthY = min(viewport.height, max(top + 140, junction + 110))
+        return .init(
+            frame: CGRect(x: 0, y: top, width: viewport.width, height: max(0, viewport.height - top)),
+            fullStrengthY: fullStrengthY
+        )
+    }
+
     func backgroundOnly(viewportHeight: CGFloat) -> Self {
         .init(frame: CGRect(x: frame.minX, y: 0, width: frame.width, height: max(1, viewportHeight)), fullStrengthY: 0)
     }

@@ -426,6 +426,17 @@ final class TabletLyricsLayoutTests: XCTestCase {
                     XCTAssertEqual(resolved.cover.width, viewport.width, accuracy: 0.001)
                     XCTAssertGreaterThanOrEqual(resolved.information.minY, 0)
                     XCTAssertLessThanOrEqual(resolved.lyrics.maxY, viewport.height - 58 + 0.5)
+                    let blur = ImmersiveBackgroundBlurProfile.tabletPortrait(
+                        cover: resolved.cover,
+                        information: resolved.information,
+                        viewport: viewport
+                    )
+                    XCTAssertGreaterThanOrEqual(
+                        blur.frame.minY,
+                        min(resolved.cover.maxY - 56, resolved.information.minY - 24) - 0.5
+                    )
+                    XCTAssertGreaterThan(blur.frame.minY, viewport.height * 0.55)
+                    XCTAssertGreaterThan(blur.fullStrengthY, blur.frame.minY + 100)
                 }
             }
         }

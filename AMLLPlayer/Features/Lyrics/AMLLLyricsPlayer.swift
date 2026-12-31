@@ -609,9 +609,11 @@ struct AMLLLyricsPlayer: View {
                     tabletPortraitTuning[.reflection].y = 0
                     tabletPortraitTuning[.reflection].height = 1.0
                     tabletPortraitTuning[.reflection].opacity = 1.0
-                    let blurJunctionCover: CGRect? = portraitLayout.cover.maxY > portraitLayout.information.midY + 8
-                        ? CGRect(x: 0, y: 0, width: size.width, height: portraitLayout.information.midY)
-                        : nil
+                    let portraitBlur = ImmersiveBackgroundBlurProfile.tabletPortrait(
+                        cover: portraitLayout.cover,
+                        information: portraitLayout.information,
+                        viewport: size
+                    )
                     return .immersive(
                         cover: portraitLayout.cover,
                         viewport: size,
@@ -620,7 +622,7 @@ struct AMLLLyricsPlayer: View {
                         excludesStatusBarBlur: true,
                         tuning: tabletPortraitTuning,
                         backgroundDimming: configuration.backgroundDimming ?? 0.16,
-                        blurJunctionCover: blurJunctionCover
+                        overrideBlurProfile: portraitBlur
                     )
                 } else if immersive {
                     return .immersive(
