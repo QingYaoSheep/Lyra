@@ -377,7 +377,7 @@ final class LyricsCoordinator {
         if let overlay = activeAITranslation {
             composed = AITranslationLyricMapper.apply(overlay.translations, to: composed)
         }
-        document = composed
+        if document != composed { document = composed }
     }
 
     private func startRomanization(for base: LyricsDocument, trackID: String, force: Bool = false) {
