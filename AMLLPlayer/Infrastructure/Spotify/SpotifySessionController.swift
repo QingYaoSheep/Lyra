@@ -17,16 +17,9 @@ final class SpotifySessionController: NSObject, SpotifySessionProviding {
     private var renewalTimeoutTask: Task<Void, Never>?
     private var webToken: SpotifyWebToken?
     var cacheIdentity: String? {
-        if let refresh = webToken?.refreshToken, !refresh.isEmpty {
-            switch currentState {
-            case .authenticated, .refreshing:
-                return CatalogSnapshotCache.fingerprint(refresh)
-            case .signedOut, .authorizing, .failed:
-                return nil
-            }
-        }
-        guard case let .authenticated(expiry) = currentState, expiry > Date(),
-              let token = webToken?.accessToken ?? sessionManager.session?.accessToken else { return nil }
+        guard case let .authenticated(expiry) = currentState, expiry > Date() else { return nil }
+        if let webToken { return webToken.cacheIdentity(at: Date()) }
+        guard let token = sessionManager.session?.accessToken, !token.isEmpty else { return nil }
         return CatalogSnapshotCache.fingerprint(token)
     }
     private var webRefreshTask: Task<SpotifyWebToken, Error>?

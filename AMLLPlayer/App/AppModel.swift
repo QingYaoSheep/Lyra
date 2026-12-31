@@ -79,7 +79,7 @@ final class AppModel {
         didSet {
             guard experimentalCrossPlatformSyncEnabled != oldValue else { return }
             musicPreferences.experimentalCrossPlatformSync = experimentalCrossPlatformSyncEnabled
-            if experimentalCrossPlatformSyncEnabled {
+            if experimentalCrossPlatformSyncEnabled && !netEasePlayback.isListeningTogether {
                 netEasePlayback.resumeStoredRoomIfNeeded()
             } else {
                 netEasePlayback.handleExternalPermissionChanged()

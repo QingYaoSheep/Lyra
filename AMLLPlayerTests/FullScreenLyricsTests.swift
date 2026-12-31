@@ -3,6 +3,19 @@ import UIKit
 import XCTest
 
 final class FullScreenLyricsTests: XCTestCase {
+    func testFullScreenWordClockUsesActualFirstSyllableWithoutAdvancingTheScrollingClock() {
+        var clock = AMLLWordAnimationClock()
+        clock.enable(at: 0.75)
+        let visual = clock.rebased(from: 0.6, to: 1.2)
+        XCTAssertEqual(visual.time, 0.15, accuracy: 0.00001)
+        XCTAssertEqual(clock.time, 0.75)
+        clock.disable()
+        clock.advance(0.1, playing: false)
+        let releasing = clock.rebased(from: 0.6, to: 1.2)
+        XCTAssertFalse(releasing.enabled)
+        XCTAssertEqual(releasing.reverseElapsed, clock.reverseElapsed)
+    }
+
     func testWordWaitsForItsClockAndUntimedGroupsStaggerAfterStart() {
         func visibility(_ time: Double, _ i: Int = 0, _ count: Int = 1, duration: Double = 1) -> Double {
             FullScreenWord.reveal(time: time, start: 12, duration: duration, ordinal: i, count: count)

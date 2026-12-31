@@ -572,6 +572,10 @@ final class AppleMusicIntegrationTests: XCTestCase {
         XCTAssertFalse(session.currentState.capabilities.canEditPlaylists)
         XCTAssertEqual(session.currentState.storefront, "cn")
         XCTAssertNil(session.currentState.error)
+        XCTAssertNotNil(session.reliableWebCacheIdentity)
+        account.authorization = .restricted
+        await session.refresh()
+        XCTAssertNil(session.reliableWebCacheIdentity)
     }
 
     func testWebAlternativeLibraryCreateAndAppendPlaylistUseWebAPIAndRejectEdit() async throws {

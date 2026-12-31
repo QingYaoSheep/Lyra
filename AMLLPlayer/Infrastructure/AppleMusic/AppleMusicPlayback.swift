@@ -77,6 +77,10 @@ final class AppleMusicPlayback: MusicPlaybackProviding {
         let stream = AsyncStream<PlaybackSnapshot>.makeStream(bufferingPolicy: .bufferingNewest(1))
         playbackSnapshots = stream.stream
         continuation = stream.continuation
+        systemArtwork.onReady = { [weak self] in
+            guard let self else { return }
+            self.requestSample(self.observationGeneration)
+        }
     }
 
     deinit { notificationTask?.cancel(); polling?.cancel(); continuation.finish() }
@@ -205,6 +209,16 @@ final class AppleMusicPlayback: MusicPlaybackProviding {
         return AppleMusicSampling.intervalMS(playing: previous?.isPlaying == true, foreground: foreground,
                                              needsPreciseClock: lyricsVisible || backgroundLyricsEnabled,
                                              seeking: pendingSeek != nil)
+    }
+
+    // Paused snapshots are deduplicated. Confirm with the active player on rollback.
+    var roomPlayerStopped: Bool {
+        if usesMediaPlayer {
+            let status = mpPlayer.playbackState
+            return status == .stopped || status == .paused
+        }
+        let status = player.state.playbackStatus
+        return status == .stopped || status == .paused
     }
 
     func refresh() async throws {
@@ -434,7 +448,8 @@ final class AppleMusicPlayback: MusicPlaybackProviding {
 
     private func resolveTrackDescriptor(
         item: MusicCatalogItem,
-        resource: MusicResourceID
+        resource: MusicResourceID,
+        allowTitleFallback: Bool = true
     ) async throws -> MPMusicPlayerQueueDescriptor {
         if let persistentID = AppleMusicLocalLibraryStore.persistentID(from: resource.rawValue),
            let song = localLibrary.findSong(persistentID: persistentID)
@@ -458,7 +473,7 @@ final class AppleMusicPlayback: MusicPlaybackProviding {
         {
             return MPMusicPlayerStoreQueueDescriptor(storeIDs: [resolvedID])
         }
-        if let local = localLibrary.findSong(title: item.name, artist: item.subtitle) {
+        if allowTitleFallback, let local = localLibrary.findSong(title: item.name, artist: item.subtitle) {
             return MPMusicPlayerMediaItemQueueDescriptor(itemCollection: MPMediaItemCollection(items: [local]))
         }
         throw MusicCatalogError.unavailable
@@ -659,21 +674,34 @@ final class AppleMusicPlayback: MusicPlaybackProviding {
         }
         try check()
         if usesMediaPlayer {
-            guard let currentID = AppleMusicLocalLibraryStore.validStoreID(
-                current.catalogID ?? (current.scope == .catalog ? current.spotifyID : nil)
-            ) else {
-                mpPlayer.pause()
-                sample()
-                return
+            // Resolve every local/library ID before replacing anything. Never silently drop a track.
+            var descriptors: [MPMusicPlayerQueueDescriptor] = []
+            var storeIDs: [String] = []
+            func flushStoreIDs() {
+                guard !storeIDs.isEmpty else { return }
+                descriptors.append(MPMusicPlayerStoreQueueDescriptor(storeIDs: storeIDs))
+                storeIDs.removeAll()
             }
-            let pendingIDs = pending.compactMap {
-                AppleMusicLocalLibraryStore.validStoreID($0.catalogID ?? ($0.scope == .catalog ? $0.spotifyID : nil))
+            for item in [current] + pending {
+                if let id = AppleMusicLocalLibraryStore.validStoreID(
+                    item.catalogID ?? (item.scope == .catalog ? item.spotifyID : nil)
+                ) {
+                    storeIDs.append(id)
+                } else {
+                    flushStoreIDs()
+                    guard let resource = item.resource else { throw RoomPlaybackIssue.unknown }
+                    let descriptor = try await resolveTrackDescriptor(item: item, resource: resource, allowTitleFallback: false)
+                    try check()
+                    descriptors.append(descriptor)
+                }
             }
-            let ids = [currentID] + pendingIDs
-            mpPlayer.setQueue(with: MPMusicPlayerStoreQueueDescriptor(storeIDs: ids))
+            flushStoreIDs()
+            guard let first = descriptors.first else { throw RoomPlaybackIssue.unknown }
+            mpPlayer.setQueue(with: first)
             try await mpPlayer.prepareToPlay()
             try check()
             mpPlayer.pause()
+            for descriptor in descriptors.dropFirst() { mpPlayer.append(descriptor) }
             mpPlayer.currentPlaybackTime = position
             knownEntryID = mpPlayer.nowPlayingItem.map { String($0.persistentID) }
         } else {

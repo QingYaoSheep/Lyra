@@ -9,6 +9,14 @@ struct SpotifyWebToken: Codable, Equatable, Sendable {
     let refreshToken: String?
     let expiresAt: Date
 
+    func cacheIdentity(at now: Date) -> String? {
+        guard expiresAt > now, !accessToken.isEmpty else { return nil }
+        if let refreshToken, !refreshToken.isEmpty {
+            return CatalogSnapshotCache.fingerprint(refreshToken)
+        }
+        return CatalogSnapshotCache.fingerprint(accessToken)
+    }
+
     var isRefreshable: Bool {
         refreshToken?.isEmpty == false
     }

@@ -13,6 +13,13 @@ struct AMLLWordAnimationClock: Codable, Equatable, Sendable {
         enabled = true
     }
 
+    /// Change the line origin without restarting the word or its release.
+    func rebased(from origin: Double, to start: Double) -> Self {
+        var copy = self
+        copy.time = max(0, time + (origin - start))
+        return copy
+    }
+
     mutating func disable() {
         enabled = false
         reverseElapsed = 0

@@ -72,7 +72,6 @@ struct NowPlayingSyncSignature: Equatable, Sendable {
     @ObservationIgnored let bridge = RoomPlaybackBridge()
     @ObservationIgnored private var roomImport: Task<Void, Never>?
     @ObservationIgnored private var audit = RoomQueueAudit()
-    @ObservationIgnored private var pendingPauseBlockedIDs = Set<String>()
     @ObservationIgnored private var lastSyncedRoomTrackID: String?
     @ObservationIgnored private var lastNotifiedRemovals: (roomID: String, ids: [String])?
     private var roomPosition: Double { bridge.external ? bridge.position : position }
@@ -1237,7 +1236,6 @@ extension NetEasePlayback {
         roomImport?.cancel()
         roomImport = nil
         audit = RoomQueueAudit()
-        pendingPauseBlockedIDs.removeAll()
         lastSyncedRoomTrackID = nil
         lastNotifiedRemovals = nil
         bridge.finish()
@@ -1311,9 +1309,21 @@ extension NetEasePlayback {
     }
 
     func handleExternalPermissionChanged() {
-        guard bridge.external, listeningRoom != nil else { return }
+        guard bridge.external, let roomID = listeningRoom?.id, let source = bridge.model?.selectedMusicService else { return }
+        if !bridge.approved(source) {
+            roomImport?.cancel()
+            roomSync?.cancel()
+            bridge.invalidate()
+            roomNotice = RoomPlaybackIssue.permission.localizedDescription
+        }
         Task { @MainActor [weak self] in
-            await self?.synchronizeRoom()
+            guard let self, listeningRoom?.id == roomID, bridge.model?.selectedMusicService == source else { return }
+            if !bridge.approved(source) {
+                do { try await bridge.pause() } catch { roomNotice = error.localizedDescription }
+            } else {
+                if let roomSync { await roomSync.value }
+                await synchronizeRoom()
+            }
         }
     }
 
@@ -1401,12 +1411,17 @@ extension NetEasePlayback {
                 audit.prioritize(newlyAddedIDs)
             }
             if bridge.external, let currentID = next.clock?.track.id, currentID != lastSyncedRoomTrackID {
-                pendingPauseBlockedIDs.removeAll()
+                audit.resetBlocksForNewTrack()
             }
             roomActivity.observeRoster(next, now: sampledAt)
             readRoomMessages(next, now: sampledAt)
+            if bridge.external, let source = bridge.model?.selectedMusicService, !bridge.approved(source) {
+                if bridge.playing { try await bridge.pause() }
+                roomNotice = RoomPlaybackIssue.permission.localizedDescription
+                return
+            }
             if !bridge.external { try await applyRoomClock(next.clock) }
-            else if pendingPauseBlockedIDs.isEmpty {
+            else if audit.blocked.isEmpty {
                 try await bridge.sync(next.clock, paused: roomPausedLocally)
                 lastSyncedRoomTrackID = next.clock?.track.id
             }
@@ -1428,6 +1443,7 @@ extension NetEasePlayback {
             let names = roomQueue.reduce(into: [String: String]()) { $0[$1.spotifyID] = $1.name }
             roomActivity.observeQueue(next, now: sampledAt, names: names)
             if bridge.external { try await auditExternalQueue(next) }
+            if bridge.external, !audit.blocked.isEmpty { return }
             if bridge.external, roomNotice != nil { roomActivity.status("已恢复一起听同步", symbol: "arrow.triangle.2.circlepath") }
             roomNotice = nil
         } catch is CancellationError {}
@@ -1558,7 +1574,8 @@ extension NetEasePlayback {
     private func verifyRoomQueue(_ room: NetEaseListeningRoom) async throws {
         let fresh = try await roomAPI.update(room, position: roomPosition, playing: roomPlaying)
         try checkRoomContext()
-        guard fresh.hasQueue, fresh.tracks == room.tracks, fresh.clock?.version == room.clock?.version,
+        guard room.hasQueue, fresh.hasQueue, fresh.tracks == room.tracks, fresh.queueRevision == room.queueRevision,
+              fresh.clock?.version == room.clock?.version, fresh.clock?.track == room.clock?.track,
               listeningRoom?.id == room.id else { throw RoomPlaybackIssue.changed }
     }
 
@@ -1576,8 +1593,8 @@ extension NetEasePlayback {
 
     private func auditExternalQueue(_ room: NetEaseListeningRoom) async throws {
         guard let source = bridge.model?.selectedMusicService else { return }
-        let deferredSync = !pendingPauseBlockedIDs.isEmpty
-        let batch = room.hasQueue ? audit.batch(room, limit: 6) : []
+        let deferredSync = !audit.blocked.isEmpty
+        let batch = audit.batch(room, limit: 6)
         try checkRoomContext()
         var removableDenied: [String] = []
         var removableReasons: [String] = []
@@ -1588,7 +1605,6 @@ extension NetEasePlayback {
                 _ = try await bridge.resolveID(id, for: source)
                 try checkRoomContext()
                 audit.record(id, accepted: true)
-                pendingPauseBlockedIDs.remove(id)
             } catch is CancellationError { throw CancellationError() }
             catch {
                 try checkRoomContext()
@@ -1603,7 +1619,6 @@ extension NetEasePlayback {
                     continue
                 }
                 if bridge.playing { try await bridge.pause() }
-                pendingPauseBlockedIDs.insert(id)
                 if firstFailureMessage == nil {
                     if let issue = error as? RoomPlaybackIssue, case .denied = issue {
                         firstFailureMessage = "《\(title)》\(issue.localizedDescription) 当前无安全移除权限，已保留房间队列。"
@@ -1617,15 +1632,16 @@ extension NetEasePlayback {
         if !removableDenied.isEmpty {
             let fresh = try await roomAPI.update(room, position: roomPosition, playing: roomPlaying)
             try checkRoomContext()
-            guard let plan = RoomRecording.batchRemoval(Set(removableDenied), room: room, fresh: fresh),
+            guard room.queueRevision != nil,
+                  let plan = RoomRecording.batchRemoval(Set(removableDenied), room: room, fresh: fresh),
                   listeningRoom?.id == room.id else {
                 if bridge.playing { try await bridge.pause() }
-                pendingPauseBlockedIDs.formUnion(removableDenied)
                 let titles = removableDenied.prefix(2).map { id in
                     "《\(roomQueue.first { $0.spotifyID == id }?.name ?? id)》"
                 }.joined(separator: "、")
-                throw RoomAuditError(errorDescription: "无法安全移除不可播歌曲 \(titles)（队列已变更或存在重复条目），已保留队列。")
+                throw RoomAuditError(errorDescription: "无法安全移除不可播歌曲 \(titles)（无法核对队列版本或条目），已保留队列。")
             }
+            try bridge.authorize(source)
             try await roomAPI.replaceDuetQueue(room, ids: plan.remaining, version: nextRoomSequence())
             try checkRoomContext()
             var confirmed = try await roomAPI.update(room, position: roomPosition, playing: roomPlaying)
@@ -1638,7 +1654,6 @@ extension NetEasePlayback {
             listeningRoom = confirmed
             for id in plan.removed {
                 audit.record(id, accepted: true)
-                pendingPauseBlockedIDs.remove(id)
             }
             let removedTitles = plan.removed.map { id in roomQueue.first { $0.spotifyID == id }?.name ?? id }
             roomActivity.confirmedBatchRemoval(confirmed, titles: removedTitles, reasons: removableReasons)
@@ -1655,9 +1670,10 @@ extension NetEasePlayback {
         if let firstFailureMessage {
             throw RoomAuditError(errorDescription: firstFailureMessage)
         }
-        if deferredSync, pendingPauseBlockedIDs.isEmpty {
-            try await bridge.sync(room.clock, paused: roomPausedLocally)
-            lastSyncedRoomTrackID = room.clock?.track.id
+        if deferredSync, audit.blocked.isEmpty {
+            guard let latest = listeningRoom, latest.id == room.id else { throw CancellationError() }
+            try await bridge.sync(latest.clock, paused: roomPausedLocally)
+            lastSyncedRoomTrackID = latest.clock?.track.id
         }
     }
 
@@ -1667,9 +1683,14 @@ extension NetEasePlayback {
             if current.kind == .group {
                 var added = 0
                 for id in verifiedIDs {
-                    try await self.roomAPI.groupSong(current, song: .init(id: id, businessID: nil), next: false)
                     try self.checkRoomContext()
-                    added += 1
+                    guard self.bridge.verified(id) else { continue }
+                    do {
+                        try await self.roomAPI.groupSong(current, song: .init(id: id, businessID: nil), next: false)
+                        added += 1
+                    } catch is CancellationError { throw CancellationError() }
+                    catch { continue }
+                    try self.checkRoomContext()
                 }
                 return added
             }
@@ -1684,8 +1705,14 @@ extension NetEasePlayback {
                 added += 1
             }
             guard added > 0 else { return 0 }
-            try await self.roomAPI.replaceDuetQueue(current, ids: ids, version: self.nextRoomSequence())
+            try await self.verifyRoomQueue(fresh)
             try self.checkRoomContext()
+            guard verifiedIDs.allSatisfy({ self.bridge.verified($0) }) else { throw RoomPlaybackIssue.unknown }
+            try await self.roomAPI.replaceDuetQueue(fresh, ids: ids, version: self.nextRoomSequence())
+            try self.checkRoomContext()
+            let confirmed = try await self.roomAPI.update(fresh, position: self.roomPosition, playing: self.roomPlaying)
+            try self.checkRoomContext()
+            guard confirmed.hasQueue, confirmed.tracks.map(\.id) == ids else { throw RoomPlaybackIssue.changed }
             return added
         }
     }
@@ -1754,7 +1781,6 @@ extension NetEasePlayback {
                 roomImport?.cancel()
                 bridge.invalidate()
                 audit = RoomQueueAudit()
-                pendingPauseBlockedIDs.removeAll()
                 lastSyncedRoomTrackID = nil
                 model.activateSource(service)
                 do {
@@ -1781,7 +1807,15 @@ extension NetEasePlayback {
                         lastSyncedRoomTrackID = fresh.clock?.track.id
                     }
                 } catch {
-                    if service != .netease { _ = await bridge.stopConfirmed(timeoutMS: 600) }
+                    if service != .netease {
+                        let stopped = await bridge.stopConfirmed(timeoutMS: 600)
+                        try checkRoomContext()
+                        guard stopped else {
+                            // Keep control of the possibly audible player until it can be stopped.
+                            roomPausedLocally = true
+                            throw RoomPlaybackIssue.device
+                        }
+                    }
                     guard listeningRoom?.id == room.id, model.selectedMusicService == service else { throw CancellationError() }
                     bridge.invalidate()
                     model.activateSource(old)

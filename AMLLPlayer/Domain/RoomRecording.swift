@@ -200,6 +200,12 @@ enum RoomRecording {
         return item
     }
 
+    /// Only append when the observed queue is an exact prefix, including repeated tracks.
+    static func missingTail(saved: [String], current: [String]) throws -> [String] {
+        guard saved.starts(with: current) else { throw RoomPlaybackIssue.changed }
+        return Array(saved.dropFirst(current.count))
+    }
+
     /// The duet API replaces the entire list. Reject incomplete snapshots, duplicates, and concurrent edits.
     static func batchRemoval(
         _ targets: Set<String>,
@@ -208,6 +214,7 @@ enum RoomRecording {
     ) -> (remaining: [String], removed: [String])? {
         guard !targets.isEmpty, room.isHost, fresh.isHost, room.kind == .duet, fresh.kind == room.kind,
               room.id == fresh.id, room.hasQueue, fresh.hasQueue, room.tracks == fresh.tracks,
+              room.queueRevision == fresh.queueRevision,
               room.tracks.count < 300, room.clock?.version != nil,
               room.clock?.version == fresh.clock?.version, room.clock?.track == fresh.clock?.track else { return nil }
         for target in targets {
@@ -239,7 +246,12 @@ struct RoomQueueAudit {
         }
     }
 
+    mutating func resetBlocksForNewTrack() {
+        blocked.removeAll()
+    }
+
     mutating func batch(_ room: NetEaseListeningRoom, limit: Int = 3) -> [String] {
+        guard room.hasQueue else { return [] }
         let ids = room.tracks.map(\.id).filter { $0 != room.clock?.track.id }
         let live = Set(ids)
         blocked.formIntersection(live)

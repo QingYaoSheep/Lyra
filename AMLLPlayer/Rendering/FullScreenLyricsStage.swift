@@ -492,7 +492,7 @@ final class FullScreenLyricsStage: UIView {
         total = max(1, total - 10)
         // Keep a solo translation below any attached harmonies, close to
         // the text even when the entire stanza occupies only a few lines.
-        if footer > 0 { footer += min(14, area.height * 0.02) }
+        if footer > 0 { footer += min(5, area.height * 0.01) }
         let scale = min(1, (area.height - inset) / (total + footer))
         let totalWords = lines.reduce(0) { sum, stanza in
             sum + stanza.pieces.filter { $0.kind == nil }.count
@@ -560,6 +560,7 @@ final class FullScreenLyricsStage: UIView {
         time: Double,
         departure: CGFloat?,
         scrubbing: Bool,
+        clockOrigin: Double,
         existing: AMLLFrameState.Row?
     ) -> AMLLFrameState.Row {
         var row = existing ?? AMLLFrameState.Row(
@@ -577,6 +578,9 @@ final class FullScreenLyricsStage: UIView {
             visualFocus: .current,
             fillComplete: false
         )
+        if existing != nil, clockOrigin != stanza.start {
+            row.wordClock = row.wordClock.rebased(from: clockOrigin, to: stanza.start)
+        }
         row.blur = 0
         row.opacity = 1
         row.hidden = false
@@ -591,27 +595,21 @@ final class FullScreenLyricsStage: UIView {
             row.blossomWordExit = nil
             let singing = time >= stanza.start && time < stanza.end
             let completed = time >= stanza.end
-            if stanza.background || existing == nil {
+            let independent = stanza.background || existing == nil
+            if independent {
                 row.active = singing
                 row.fillComplete = completed
                 row.visualFocus = singing ? .current : (completed ? .holding : .preparing)
-                if singing && !row.wordClock.enabled {
-                    row.wordClock.enable(at: max(0, time - stanza.start))
-                }
-                row.brightAlpha = max(row.brightAlpha, 0.90)
-                row.darkAlpha = max(row.darkAlpha, 0.36)
-                if let ink = row.blossomInk {
-                    row.blossomInk = .init(base: max(ink.base, 0.36), front: max(ink.front, 0.90))
-                }
-            } else {
-                if singing && !row.wordClock.enabled {
-                    row.wordClock.enable(at: max(0, time - stanza.start))
-                }
-                row.brightAlpha = max(row.brightAlpha, 0.92)
-                row.darkAlpha = max(row.darkAlpha, 0.35)
-                if let ink = row.blossomInk {
-                    row.blossomInk = .init(base: max(ink.base, 0.35), front: max(ink.front, 0.92))
-                }
+            }
+            if singing && !row.wordClock.enabled {
+                row.wordClock.enable(at: time - stanza.start)
+            }
+            let bright = independent ? 0.90 : 0.92
+            let dark = independent ? 0.36 : 0.35
+            row.brightAlpha = max(row.brightAlpha, bright)
+            row.darkAlpha = max(row.darkAlpha, dark)
+            if let ink = row.blossomInk {
+                row.blossomInk = .init(base: max(ink.base, dark), front: max(ink.front, bright))
             }
         }
         return row
@@ -701,6 +699,7 @@ final class FullScreenLyricsStage: UIView {
                 time: time,
                 departure: departure,
                 scrubbing: scrubbing,
+                clockOrigin: document.lines[index].start,
                 existing: frameRow(index)
             )
             let pronunciationRow = row
@@ -736,7 +735,7 @@ final class FullScreenLyricsStage: UIView {
                 let entry = piece.ordinal < 0 ? (firstWord ?? piece) : piece
                 let reveal = FullScreenWord.reveal(time: time, start: entry.arrival,
                     duration: entry.revealDuration, ordinal: max(0, piece.ordinal), count: count)
-                if departure == nil && reveal > 0 && reveal < 1 { needsRefresh = true }
+                // Reveal follows media time. Playback and scrubbing already drive frames.
                 let auxiliaryAlpha = piece.kind.map { auxiliary.value($0) } ?? 1
                 let alpha = piece.kind == .translation ? auxiliaryAlpha * 0.68 : auxiliaryAlpha
                 let opacity: CGFloat

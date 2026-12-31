@@ -819,7 +819,7 @@ struct MusicStorageView: View {
             case .images:
                 for service in MusicServiceID.allCases { CatalogImageCache.shared.purgeDisk(service: service) }
                 CatalogImageCache.shared.clear()
-                CatalogSnapshotCache.purgeAllDiskSnapshots()
+                try await CatalogSnapshotCache.purgeAllDiskSnapshots()
             }
             await refresh()
         } catch {
@@ -832,7 +832,7 @@ struct MusicStorageView: View {
         artworkBytes = ArtworkMediaCache.shared.byteCount
         imageBytes = Int64(CatalogImageCache.shared.byteCount)
             + CatalogImageCache.shared.diskByteCount()
-            + CatalogSnapshotCache.diskByteCount()
+            + (await CatalogSnapshotCache.diskByteCount())
         lyricsBytes = model.lyrics.cachedByteCount
         romanBytes = (try? await LyricsRomanizationEngine.shared.generatedCacheByteCount()) ?? 0
         aiTranslationBytes = await model.lyrics.aiTranslationCacheByteCount()

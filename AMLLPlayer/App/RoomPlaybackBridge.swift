@@ -88,6 +88,7 @@ final class RoomPlaybackBridge {
         try authorize(source)
         let owner = identity(source, model: model)
         if backups[source]?.identity == owner { return }
+        guard model.playbackSnapshot != nil else { throw RoomPlaybackIssue.device }
         let token = epoch
         let item = model.playbackSnapshot?.item?.roomItem
         guard model.playbackSnapshot?.item == nil || item != nil else { throw RoomPlaybackIssue.unknown }
@@ -257,16 +258,14 @@ final class RoomPlaybackBridge {
     private func lookup(_ input: MusicCatalogItem, catalog: any MusicCatalogProviding) async throws -> MusicCatalogItem {
         if let rawISRC = input.track?.isrc?.trimmingCharacters(in: .whitespacesAndNewlines), !rawISRC.isEmpty {
             if catalog.service == .spotify {
-                if let page = try? await catalog.page(.search("isrc:\(rawISRC)", .track), next: nil),
-                   !page.items.isEmpty,
-                   let matched = try? RoomRecording.match(input, among: page.items.map(\.item)) {
-                    return matched
+                let page = try await catalog.page(.search("isrc:\(rawISRC)", .track), next: nil)
+                if !page.items.isEmpty {
+                    return try RoomRecording.match(input, among: page.items.map(\.item))
                 }
             } else if let apple = catalog as? AppleMusicCatalog {
-                if let items = try? await apple.songsByISRC(rawISRC),
-                   !items.isEmpty,
-                   let matched = try? RoomRecording.match(input, among: items) {
-                    return matched
+                let items = try await apple.songsByISRC(rawISRC)
+                if !items.isEmpty {
+                    return try RoomRecording.match(input, among: items)
                 }
             }
         }
@@ -320,15 +319,24 @@ final class RoomPlaybackBridge {
 
     func stopConfirmed(timeoutMS: Int = 600) async -> Bool {
         guard external, let model else { return true }
+        let token = epoch, source = model.selectedMusicService
+        let sampleBeforeStop = model.playbackSnapshot?.sampledAtUptime
         let player = model.currentPlayback
         try? await player.pause()
         let deadline = now + Double(timeoutMS) / 1000
-        while now < deadline {
-            try? await player.refresh()
-            if model.playbackSnapshot?.isPlaying == false { return true }
+        while now < deadline, !Task.isCancelled, token == epoch, source == model.selectedMusicService {
+            do {
+                try await player.refresh()
+                guard token == epoch, source == model.selectedMusicService else { return false }
+                if let apple = player as? AppleMusicPlayback {
+                    if apple.roomPlayerStopped { return true }
+                } else if let latest = model.playbackSnapshot, latest.sampledAtUptime != sampleBeforeStop,
+                          !latest.isPlaying { return true }
+            } catch is CancellationError { return false }
+            catch { /* Retry within the same bounded confirmation window. */ }
             try? await Task.sleep(for: .milliseconds(100))
         }
-        return model.playbackSnapshot?.isPlaying != true
+        return false
     }
 
     func sync(_ clock: NetEaseRoomClock?, paused: Bool) async throws {
@@ -420,17 +428,16 @@ final class RoomPlaybackBridge {
                     try await player.pause()
                 }
                 try Task.checkCancellation()
+                guard source == model.selectedMusicService,
+                      backup.identity == identity(source, model: model) else { throw CancellationError() }
+                guard model.playbackSnapshot?.item?.id == current.spotifyID else { throw RoomPlaybackIssue.changed }
                 try await player.seek(to: backup.position)
                 if shouldRestore, let catalog = model.spotifyCatalog.provider as? SpotifyCatalogClient,
                    !backup.pending.isEmpty {
-                    let existing = (try? await catalog.roomQueueSnapshot()) ?? []
-                    let existingIDs = existing.map(\.spotifyID)
-                    var matchedPrefix = 0
-                    while matchedPrefix < min(existingIDs.count, backup.pending.count),
-                          existingIDs[matchedPrefix] == backup.pending[matchedPrefix].spotifyID {
-                        matchedPrefix += 1
-                    }
-                    for item in backup.pending.dropFirst(matchedPrefix).prefix(30) {
+                    let existing = try await catalog.roomQueueSnapshot()
+                    let tail = try RoomRecording.missingTail(saved: backup.pending.map(\.spotifyID),
+                                                             current: existing.map(\.spotifyID))
+                    for item in backup.pending.suffix(tail.count) {
                         try Task.checkCancellation()
                         guard source == model.selectedMusicService,
                               backup.identity == identity(source, model: model) else { return }

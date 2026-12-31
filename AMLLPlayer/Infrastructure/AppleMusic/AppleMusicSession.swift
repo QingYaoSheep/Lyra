@@ -24,7 +24,7 @@ final class AppleMusicSession: MusicSessionProviding {
     private static let verifiedWebCacheKey = "lyra.appleMusic.webCacheIdentity.v1"
 
     var reliableWebCacheIdentity: String? {
-        guard mode == .webAlternative, wantsConnection,
+        guard mode == .webAlternative, wantsConnection, activeAccount.authorization == .authorized,
               let token = try? webCredentials?.optionalMediaToken(), !token.isEmpty else { return nil }
         let fingerprint = CatalogSnapshotCache.fingerprint(token)
         if currentState.webAccountAuthenticated {

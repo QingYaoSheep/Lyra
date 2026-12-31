@@ -9,6 +9,7 @@ final class AppleMusicSystemArtwork {
     private let cache: SystemArtworkCache
     private var key: String?
     private var imageURL: URL?
+    var onReady: (@MainActor () -> Void)?
     private var task: Task<Void, Never>?
     private var generation = UUID()
     private var nextAttempt: TimeInterval = 0
@@ -106,6 +107,7 @@ final class AppleMusicSystemArtwork {
             guard generation == token else { return }
             self.imageURL = url
             self.lastExistenceCheck = -.infinity
+            onReady?()
         } catch { /* Keep MusicKit's URL and allow a later metadata-only retry. */ }
     }
 

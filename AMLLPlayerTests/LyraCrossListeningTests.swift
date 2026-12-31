@@ -20,6 +20,7 @@ final class LyraCrossListeningTests: XCTestCase {
             XCTAssertThrowsError(try RoomRecording.match(source, among: [other]))
         }
         XCTAssertThrowsError(try RoomRecording.match(source, among: [song("2"), song("3")]))
+        XCTAssertThrowsError(try RoomRecording.match(source, among: [match, song("3", code: "USABC2512345")]))
     }
 
     func testMetadataRequiresArtistAndUniqueVersion() throws {
@@ -75,6 +76,48 @@ final class LyraCrossListeningTests: XCTestCase {
         updated.tracks.removeAll { $0.id == "4" }
         _ = audit.batch(updated)
         XCTAssertTrue(audit.blocked.isEmpty)
+    }
+
+    func testUncertainQueueDoesNotReleaseBlockUntilConfirmedRemoved() {
+        var audit = RoomQueueAudit()
+        audit.record("3", accepted: false)
+        var update = room
+        update.tracks.removeAll { $0.id == "3" }
+        update.hasQueue = false
+        XCTAssertTrue(audit.batch(update).isEmpty)
+        XCTAssertEqual(audit.blocked, ["3"])
+        update.hasQueue = true
+        _ = audit.batch(update)
+        XCTAssertTrue(audit.blocked.isEmpty)
+    }
+
+    func testRestoreOnlyAppendsToKnownUnchangedPrefix() throws {
+        let saved = ["1", "1", "2"]
+        XCTAssertEqual(try RoomRecording.missingTail(saved: saved, current: ["1"]), ["1", "2"])
+        XCTAssertEqual(try RoomRecording.missingTail(saved: saved, current: saved), [])
+        XCTAssertThrowsError(try RoomRecording.missingTail(saved: saved, current: ["1", "2"]))
+        XCTAssertThrowsError(try RoomRecording.missingTail(saved: saved, current: saved + ["3"]))
+    }
+
+    func testExpiredSpotifyTokenCannotOpenPrivateCache() {
+        let date = Date(timeIntervalSince1970: 1000)
+        let token = SpotifyWebToken(accessToken: "access", refreshToken: "renew", expiresAt: date)
+        XCTAssertNil(token.cacheIdentity(at: date))
+        XCTAssertNil(token.cacheIdentity(at: date.addingTimeInterval(1)))
+        XCTAssertEqual(token.cacheIdentity(at: date.addingTimeInterval(-1)), CatalogSnapshotCache.fingerprint("renew"))
+    }
+
+    func testClearCacheWaitsForPendingWritesAndRemovesBothShelves() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        for owner in ["public", "private"] {
+            CatalogSnapshotCache(service: .netease, identity: owner, root: root).write(owner, key: .profile)
+        }
+        let initial = await CatalogSnapshotCache.diskByteCount(root: root)
+        XCTAssertGreaterThan(initial, 0)
+        try await CatalogSnapshotCache.purgeAllDiskSnapshots(root: root)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("LyraShelves.v1").path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("LyraPublic.v1").path))
     }
 
     func testSpotifyDoesNotInferFullAccessFromSearchOrMissingProduct() throws {

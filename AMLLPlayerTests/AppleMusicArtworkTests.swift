@@ -53,10 +53,13 @@ final class AppleMusicArtworkTests: XCTestCase {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         defer { try? FileManager.default.removeItem(at: directory) }
         let provider = AppleMusicSystemArtwork(cache: .init(directory: directory), readArtwork: { $0.id == "42" ? Data([1, 2]) : Data([3, 4]) })
+        var readyCount = 0
+        provider.onReady = { readyCount += 1 }
         XCTAssertNil(provider.url(for: item(), now: 0))
         XCTAssertNil(provider.url(for: item(id: "43"), now: 1))
         let current = try await waitForURL(provider, item: item(id: "43"))
         XCTAssertEqual(try Data(contentsOf: current), Data([3, 4]))
+        XCTAssertEqual(readyCount, 1)
         provider.reset()
         for _ in 0 ..< 20 {
             await Task.yield()

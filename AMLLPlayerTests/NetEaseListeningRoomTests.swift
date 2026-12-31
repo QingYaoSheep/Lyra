@@ -172,6 +172,24 @@ import XCTest
         XCTAssertEqual(second.tracks.map(\.id), ["42", "43"])
     }
 
+    func testDuetQueueRejectsMalformedEntriesAndTracksPlaylistVersionSeparately() async throws {
+        let api = RoomFixtureAPI()
+        let session = NetEaseSession(api: api, store: SeekFixtureStore())
+        try await session.importCookie("MUSIC_U=fixture")
+        let service = NetEaseRoomAPI(session: session)
+        let room = NetEaseListeningRoom(kind: .duet, id: "duet-example", members: [])
+        let first = try await service.update(room, position: 0, playing: false)
+        api.playlistVersion += 1
+        let changed = try await service.update(first, position: 0, playing: false)
+        XCTAssertEqual(first.clock, changed.clock)
+        XCTAssertNotEqual(first.queueRevision, changed.queueRevision)
+        XCTAssertNil(RoomRecording.removal("43", room: first, fresh: changed))
+        api.duetSongs = ["42", "invalid", "43"]
+        let invalid = try await service.update(changed, position: 0, playing: false)
+        XCTAssertFalse(invalid.hasQueue)
+        XCTAssertEqual(invalid.tracks, changed.tracks)
+    }
+
     func testGroupJoinThenLeaveRestoresPersonalQueuePaused() async throws {
         let api = RoomFixtureAPI()
         let session = NetEaseSession(api: api, store: SeekFixtureStore())
@@ -313,6 +331,8 @@ import XCTest
     var privateWrites: [[String: Any]] = []
     var sendSongError: Error?
     var sendInviteError: NetEaseError?
+    var duetSongs = ["42", "43"]
+    var playlistVersion = 21
     var duetJoined = false
     var duetCheckOmitsMembers = false
     var duetCreations = 0
@@ -344,7 +364,7 @@ import XCTest
         case "/listen/together/room/check":
             data = duetCheckOmitsMembers ? ["inRoom": true] : ["roomInfo": duet]
         case "/listen/together/sync/playlist/get":
-            data = ["playlist": ["displayList": ["result": ["42", "43"]]],
+            data = ["playlist": ["displayList": ["result": duetSongs], "version": playlistVersion],
                     "playCommand": ["targetSongId": "42", "playStatus": "PLAY", "progress": 5000, "serverSeq": 3]]
         case "/listen/together/multi/landing/info/get": data = [:]
         case "/listen/together/multi/match/status/get": data = groupJoined ? group : [:]

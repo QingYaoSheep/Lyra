@@ -21,7 +21,13 @@ final class CatalogSnapshotCache {
         SHA256.hash(data: Data(value.utf8)).map { String(format: "%02x", $0) }.joined()
     }
 
-    nonisolated static func diskByteCount(root: URL = URL.cachesDirectory) -> Int64 {
+    static func diskByteCount(root: URL = URL.cachesDirectory) async -> Int64 {
+        await withCheckedContinuation { continuation in
+            io.async { continuation.resume(returning: countFiles(root: root)) }
+        }
+    }
+
+    private nonisolated static func countFiles(root: URL) -> Int64 {
         let manager = FileManager.default
         var total: Int64 = 0
         for folder in ["LyraShelves.v1", "LyraPublic.v1"] {
@@ -38,10 +44,20 @@ final class CatalogSnapshotCache {
         return total
     }
 
-    static func purgeAllDiskSnapshots(root: URL = URL.cachesDirectory) {
-        io.async {
-            for folder in ["LyraShelves.v1", "LyraPublic.v1"] {
-                try? FileManager.default.removeItem(at: root.appendingPathComponent(folder))
+    static func purgeAllDiskSnapshots(root: URL = URL.cachesDirectory) async throws {
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            io.async {
+                do {
+                    for folder in ["LyraShelves.v1", "LyraPublic.v1"] {
+                        let directory = root.appendingPathComponent(folder)
+                        if FileManager.default.fileExists(atPath: directory.path) {
+                            try FileManager.default.removeItem(at: directory)
+                        }
+                    }
+                    continuation.resume()
+                } catch {
+                    continuation.resume(throwing: error)
+                }
             }
         }
     }

@@ -144,6 +144,7 @@ struct NetEaseListeningRoom: Identifiable, Equatable {
     var isHost = false
     var hasRoster = true
     var hasQueue = true
+    var queueRevision: Data?
 
     func chattingPeer(viewer: String) -> NetEaseRoomMember? {
         guard kind == .duet else { return nil }
@@ -258,10 +259,16 @@ enum NetEaseRoomError: LocalizedError {
         let playlist = data["playlist"] as? [String: Any]
         let list = playlist?["displayList"] as? [String: Any]
         let entries = list?["result"] as? [Any]
-        next.hasQueue = entries != nil
-        next.tracks = entries?.prefix(300).compactMap {
+        let decoded: [NetEaseRoomTrack] = entries?.prefix(300).compactMap {
             NetEaseRoomInvite.numericID($0).map { .init(id: $0, businessID: nil) }
-        } ?? room.tracks
+        } ?? []
+        // Never round-trip a truncated or partly decoded list through REPLACE.
+        next.hasQueue = entries?.count == decoded.count
+        next.tracks = next.hasQueue ? decoded : room.tracks
+        next.queueRevision = nil
+        if next.hasQueue, let version = playlist?["version"] ?? list?["version"], !(version is NSNull) {
+            next.queueRevision = try? JSONSerialization.data(withJSONObject: [version], options: [.sortedKeys])
+        }
         if let command = data["playCommand"] as? [String: Any],
            let id = NetEaseRoomInvite.numericID(command["targetSongId"]) ?? NetEaseRoomInvite.numericID(command["formerSongId"]),
            let state = command["playStatus"] as? String, state == "PLAY" || state == "PAUSE",
@@ -469,8 +476,8 @@ enum NetEaseRoomError: LocalizedError {
         room.heartbeat = min(60, max(1, Self.number(data["heartBeatDuration"] ?? fields["heartBeatDuration"]) ?? 5))
         if let playback = fields["roomPlaySongInfo"] as? [String: Any] {
             if let list = playback["nextSongs"] as? [[String: Any]] {
-                room.hasQueue = true
                 room.tracks = list.prefix(300).compactMap(Self.track)
+                room.hasQueue = room.tracks.count == list.count
             }
             if let song = playback["playSong"] as? [String: Any], let track = Self.track(song),
                let progress = Self.number(playback["playedTime"]), let version = Self.integer(playback["version"]) {
