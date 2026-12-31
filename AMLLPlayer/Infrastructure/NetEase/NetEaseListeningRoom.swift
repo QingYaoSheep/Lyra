@@ -145,6 +145,8 @@ struct NetEaseListeningRoom: Identifiable, Equatable {
     var hasRoster = true
     var hasQueue = true
     var queueRevision: Data?
+    var clientSequence: Int64 = 0
+    var playMode: String?
 
     func chattingPeer(viewer: String) -> NetEaseRoomMember? {
         guard kind == .duet else { return nil }
@@ -182,9 +184,11 @@ enum NetEaseRoomError: LocalizedError {
     let session: NetEaseSession
     private let prefix = "/listen/together"
     private let context: UUID
+    private let followsRoomClock: Bool
 
-    init(session: NetEaseSession) {
+    init(session: NetEaseSession, followsRoomClock: Bool = false) {
         self.session = session
+        self.followsRoomClock = followsRoomClock
         context = session.currentState.contextID
     }
 
@@ -246,10 +250,6 @@ enum NetEaseRoomError: LocalizedError {
             if let next = try await current(.group), next.id == room.id { return next }
             throw NetEaseRoomError.ended
         }
-        _ = try await call("/heartbeat", [
-            "roomId": room.id, "songId": room.clock?.track.id ?? "0", "playStatus": playing,
-            "progress": milliseconds(position),
-        ])
         let data = try await call("/sync/playlist/get", ["roomId": room.id])
         let status = try await call("/room/check", ["roomId": room.id])
         if status["inRoom"] as? Bool == false { throw NetEaseRoomError.ended }
@@ -257,10 +257,12 @@ enum NetEaseRoomError: LocalizedError {
         if status["roomInfo"] == nil, status["roomId"] == nil { next.hasRoster = false }
         guard next.id == room.id else { throw NetEaseRoomError.ended }
         let playlist = Self.object(data["playlist"])
+        next.playMode = playlist?["playMode"] as? String
         let list = Self.object(playlist?["displayList"])
         let entries = list?["result"] as? [Any]
-        let decoded: [NetEaseRoomTrack] = entries?.prefix(300).compactMap {
-            NetEaseRoomInvite.numericID($0).map { .init(id: $0, businessID: nil) }
+        let decoded: [NetEaseRoomTrack] = entries?.prefix(300).compactMap { entry in
+            let value = (entry as? [String: Any])?["songId"] ?? entry
+            return NetEaseRoomInvite.numericID(value).map { .init(id: $0, businessID: nil) }
         } ?? []
         // Never round-trip a truncated or partly decoded list through REPLACE.
         next.hasQueue = entries?.count == decoded.count
@@ -269,7 +271,9 @@ enum NetEaseRoomError: LocalizedError {
         if next.hasQueue, let version = playlist?["version"] ?? list?["version"], !(version is NSNull) {
             next.queueRevision = try? JSONSerialization.data(withJSONObject: [version], options: [.sortedKeys])
         }
-        if let command = Self.object(data["playCommand"]),
+        let command = Self.object(data["playCommand"])
+        next.clientSequence = max(room.clientSequence, Self.integer(command?["clientSeq"]) ?? 0)
+        if let command,
            let id = NetEaseRoomInvite.numericID(command["targetSongId"]) ?? NetEaseRoomInvite.numericID(command["formerSongId"]),
            let state = command["playStatus"] as? String, state == "PLAY" || state == "PAUSE",
            let progress = Self.number(command["progress"]) {
@@ -281,6 +285,21 @@ enum NetEaseRoomError: LocalizedError {
                                playing: state == "PLAY", version: sequence,
                                sampledAt: (same ? old?.sampledAt : nil) ?? ProcessInfo.processInfo.systemUptime)
         } else { next.clock = room.clock }
+        if let prior = room.clock?.version, let incoming = next.clock?.version, incoming < prior {
+            next.clock = room.clock
+        }
+        // The first poll has no local song. A friend's GOTO can also arrive while the
+        // local player is still reporting the previous track. Never publish song 0
+        // or combine the new room ID with an unrelated player's progress.
+        if let clock = next.clock {
+            let useLocal = !followsRoomClock && room.clock == clock
+            let roomProgress = clock.target(at: ProcessInfo.processInfo.systemUptime)
+            _ = try await call("/heartbeat", [
+                "roomId": room.id, "songId": clock.track.id,
+                "playStatus": useLocal ? playing : clock.playing,
+                "progress": milliseconds(useLocal ? position : roomProgress),
+            ])
+        }
         return try await withRoster(next)
     }
 
@@ -301,20 +320,53 @@ enum NetEaseRoomError: LocalizedError {
 
     func duetCommand(_ room: NetEaseListeningRoom, _ action: String, song: String, former: String?,
                      position: Double, playing: Bool, sequence: Int64) async throws {
+        guard NetEaseRoomInvite.numericID(song) == song else { throw NetEaseRoomError.selectSong }
         let command: [String: Any] = [
             "commandType": action, "progress": milliseconds(position), "playStatus": playing ? "PLAY" : "PAUSE",
             "formerSongId": former ?? "-1", "targetSongId": song, "clientSeq": sequence,
         ]
-        _ = try await call("/play/command/report", ["roomId": room.id, "commandInfo": try Self.json(command)])
+        let response = try await call("/play/command/report", ["roomId": room.id, "commandInfo": try Self.json(command)])
+        if response["result"] as? Bool == false { throw NetEaseRoomError.roomChanged }
     }
 
-    func replaceDuetQueue(_ room: NetEaseListeningRoom, ids: [String], version: Int64) async throws {
+    func replaceDuetQueue(_ room: NetEaseListeningRoom, ids: [String]) async throws {
         guard let owner = session.profile?.id else { throw NetEaseError.expired }
-        let command: [String: Any] = [
-            "commandType": "REPLACE", "version": [["userId": owner, "version": version]],
+        guard ids.count <= 300, ids.allSatisfy({ NetEaseRoomInvite.numericID($0) == $0 }) else {
+            throw NetEaseRoomError.roomChanged
+        }
+        var command: [String: Any] = [
+            "commandType": "REPLACE", "version": try Self.nextVersions(room.queueRevision, owner: owner),
             "anchorSongId": "", "anchorPosition": -1, "randomList": ids, "displayList": ids,
         ]
-        _ = try await call("/sync/list/command/report", ["roomId": room.id, "playlistParam": try Self.json(command)])
+        command["playMode"] = room.playMode
+        let response = try await call("/sync/list/command/report", ["roomId": room.id, "playlistParam": try Self.json(command)])
+        if response["result"] as? Bool == false { throw NetEaseRoomError.roomChanged }
+    }
+
+    // queueRevision holds the server's version inside a one-element JSON array.
+    // Update only our counter. Do not replace a peer's version with a wall clock.
+    private static func nextVersions(_ revision: Data?, owner: String) throws -> [[String: Any]] {
+        guard let uid = Int64(owner), uid > 0 else { throw NetEaseError.expired }
+        var counters = [[String: Any]]()
+        if let revision {
+            guard let values = try JSONSerialization.jsonObject(with: revision) as? [Any],
+                  let raw = values.first else { throw NetEaseRoomError.roomChanged }
+            if let vector = raw as? [[String: Any]] {
+                counters = vector
+            } else if let scalar = integer(raw) {
+                counters = [["userId": uid, "version": scalar]]
+            } else { throw NetEaseRoomError.roomChanged }
+        }
+        var seen = Set<Int64>()
+        for index in counters.indices {
+            guard let member = integer(counters[index]["userId"]), member > 0, seen.insert(member).inserted,
+                  let value = integer(counters[index]["version"]), value >= 0, value < Int64.max else {
+                throw NetEaseRoomError.roomChanged
+            }
+            if member == uid { counters[index]["version"] = value + 1 }
+        }
+        if !seen.contains(uid) { counters.append(["userId": uid, "version": 1]) }
+        return counters
     }
 
     func groupSong(_ room: NetEaseListeningRoom, song: NetEaseRoomTrack, next: Bool) async throws {

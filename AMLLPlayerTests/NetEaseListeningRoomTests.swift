@@ -179,12 +179,42 @@ import XCTest
         let service = NetEaseRoomAPI(session: session)
         let room = NetEaseListeningRoom(kind: .duet, id: "duet-example", members: [])
         let first = try await service.update(room, position: 0, playing: false)
+        XCTAssertEqual(api.heartbeats.first?["songId"] as? String, "42")
+        XCTAssertEqual(try XCTUnwrap(api.heartbeats.first?["progress"] as? Int), 5000, accuracy: 100)
         api.serializedPlaylist = true
-        let changed = try await service.update(first, position: 0, playing: false)
+        let changed = try await service.update(first, position: 98, playing: false)
         XCTAssertEqual(changed.clock?.track.id, "43")
+        XCTAssertEqual(api.heartbeats.last?["songId"] as? String, "43")
+        XCTAssertEqual(try XCTUnwrap(api.heartbeats.last?["progress"] as? Int), 2000, accuracy: 100)
+        XCTAssertEqual(api.heartbeats.last?["playStatus"] as? Bool, true)
         XCTAssertEqual(changed.clock?.position, 2)
         XCTAssertTrue(changed.hasQueue)
         XCTAssertEqual(changed.tracks.map(\.id), ["43", "42"])
+    }
+
+    func testDuetQueuePreservesPeerVersionAndRejectsNegativeAcknowledgement() async throws {
+        let api = RoomFixtureAPI()
+        let session = NetEaseSession(api: api, store: SeekFixtureStore())
+        try await session.importCookie("MUSIC_U=fixture")
+        let service = NetEaseRoomAPI(session: session)
+        api.vectorPlaylist = true
+        let room = try await service.update(.init(kind: .duet, id: "duet-example", members: []), position: 0, playing: false)
+        XCTAssertTrue(room.hasQueue)
+        XCTAssertEqual(room.tracks.map(\.id), ["42", "43"])
+        XCTAssertEqual(room.clientSequence, 17)
+        try await service.replaceDuetQueue(room, ids: ["42", "43", "44"])
+        let versions = try XCTUnwrap(api.report?["version"] as? [[String: Int]])
+        XCTAssertEqual(versions, [["userId": 2, "version": 9], ["userId": 1, "version": 5]])
+        XCTAssertEqual(api.report?["displayList"] as? [String], ["42", "43", "44"])
+        api.rejectCommands = true
+        do {
+            try await service.duetCommand(room, "GOTO", song: "43", former: "42", position: 0, playing: true, sequence: 18)
+            XCTFail("Rejected playback command must not be reported as successful")
+        } catch NetEaseRoomError.roomChanged {}
+        do {
+            try await service.replaceDuetQueue(room, ids: ["42"])
+            XCTFail("Rejected queue replacement must not be followed by GOTO")
+        } catch NetEaseRoomError.roomChanged {}
     }
 
     func testDuetQueueRejectsMalformedEntriesAndTracksPlaylistVersionSeparately() async throws {
@@ -348,6 +378,10 @@ import XCTest
     var sendInviteError: NetEaseError?
     var duetSongs = ["42", "43"]
     var serializedPlaylist = false
+    var vectorPlaylist = false
+    var heartbeats: [[String: Any]] = []
+    var report: [String: Any]?
+    var rejectCommands = false
     var playlistVersion = 21
     var duetJoined = false
     var duetCheckOmitsMembers = false
@@ -376,10 +410,25 @@ import XCTest
             duetCreations += 1
             duetJoined = true
             data = ["roomInfo": duet]
-        case "/listen/together/heartbeat": data = [:]
+        case "/listen/together/heartbeat":
+            heartbeats.append(parameters)
+            data = [:]
+        case "/listen/together/sync/list/command/report":
+            let raw = try XCTUnwrap(parameters["playlistParam"] as? String)
+            report = try JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any]
+            data = ["result": !rejectCommands]
+        case "/listen/together/play/command/report": data = ["result": !rejectCommands]
         case "/listen/together/room/check":
             data = duetCheckOmitsMembers ? ["inRoom": true] : ["roomInfo": duet]
         case "/listen/together/sync/playlist/get":
+            if vectorPlaylist {
+                let vector = [["userId": 2, "version": 9], ["userId": 1, "version": 4]]
+                let list = [["songId": 42], ["songId": 43]]
+                data = ["playlist": ["displayList": ["result": list], "version": vector],
+                        "playCommand": ["targetSongId": "42", "playStatus": "PLAY", "progress": 5000,
+                                        "clientSeq": 17, "serverSeq": 3]]
+                break
+            }
             if serializedPlaylist {
                 data = ["playlist": #"{"displayList":{"result":[43,"42"]},"version":22}"#,
                         "playCommand": #"{"targetSongId":43,"playStatus":"PLAY","progress":2000,"serverSeq":4}"#]

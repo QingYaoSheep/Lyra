@@ -78,7 +78,7 @@ struct NowPlayingSyncSignature: Equatable, Sendable {
     private var roomPlaying: Bool { bridge.external ? bridge.playing : intentPlaying }
     var isListeningTogether: Bool { listeningRoom != nil }
     var canEditPersonalQueue: Bool { !isPersonalFM && !isListeningTogether }
-    var roomAPI: NetEaseRoomAPI { .init(session: session) }
+    var roomAPI: NetEaseRoomAPI { .init(session: session, followsRoomClock: bridge.external) }
     @ObservationIgnored private var ordinaryBeforeRoom: NetEaseQueueState?
     @ObservationIgnored private var roomGeneration = UUID()
     @ObservationIgnored private var roomPolling: Task<Void, Never>?
@@ -1137,8 +1137,7 @@ extension NetEasePlayback {
         if kind == .duet, let track {
             let queue = bridge.external ? [] : ordinaryBeforeRoom?.entries.map(\.item.spotifyID) ?? []
             let ids = queue.contains(track) ? Array(queue.prefix(300)) : [track]
-            try await roomAPI.replaceDuetQueue(room, ids: ids.contains(track) ? ids : [track],
-                                               version: nextRoomSequence())
+            try await roomAPI.replaceDuetQueue(room, ids: ids.contains(track) ? ids : [track])
             try await sendDuetCommand(room, "GOTO", song: track,
                                       playing: bridge.external ? bridge.playing : true,
                                       position: bridge.external ? bridge.position : 0)
@@ -1216,6 +1215,7 @@ extension NetEasePlayback {
     }
 
     private func enterRoom(_ room: NetEaseListeningRoom) {
+        roomCommandSequence = room.clientSequence
         var backup = radio?.ordinary ?? queue
         if radio == nil { backup.position = position }
         ordinaryBeforeRoom = backup
@@ -1397,7 +1397,7 @@ extension NetEasePlayback {
             try checkRoomContext()
             guard listeningRoom?.id == room.id else { throw CancellationError() }
             receivedRoomSnapshot = true
-            if let last = room.clock?.version, let version = next.clock?.version, version < last {
+            if next.kind == .group, let last = room.clock?.version, let version = next.clock?.version, version < last {
                 next.clock = room.clock
             }
             next.isHost = room.isHost || next.isHost
@@ -1571,7 +1571,7 @@ extension NetEasePlayback {
                 if !alreadyQueued {
                     guard room.hasQueue, room.tracks.count < 300 else { throw NetEaseRoomError.controlsUnavailable }
                     let ids = room.tracks.map(\.id) + [id]
-                    try await self.roomAPI.replaceDuetQueue(room, ids: ids, version: self.nextRoomSequence())
+                    try await self.roomAPI.replaceDuetQueue(room, ids: ids)
                     try self.checkRoomContext()
                     if self.bridge.external {
                         let confirmed = try await self.roomAPI.update(room, position: self.roomPosition, playing: self.roomPlaying)
@@ -1667,7 +1667,7 @@ extension NetEasePlayback {
                 throw RoomAuditError(errorDescription: "无法安全移除不可播歌曲 \(titles)（无法核对队列版本或条目），已保留队列。")
             }
             try bridge.authorize(source)
-            try await roomAPI.replaceDuetQueue(room, ids: plan.remaining, version: nextRoomSequence())
+            try await roomAPI.replaceDuetQueue(room, ids: plan.remaining)
             try checkRoomContext()
             var confirmed = try await roomAPI.update(room, position: roomPosition, playing: roomPlaying)
             try checkRoomContext()
@@ -1733,7 +1733,7 @@ extension NetEasePlayback {
             try await self.verifyRoomQueue(fresh)
             try self.checkRoomContext()
             guard verifiedIDs.allSatisfy({ self.bridge.verified($0) }) else { throw RoomPlaybackIssue.unknown }
-            try await self.roomAPI.replaceDuetQueue(fresh, ids: ids, version: self.nextRoomSequence())
+            try await self.roomAPI.replaceDuetQueue(fresh, ids: ids)
             try self.checkRoomContext()
             let confirmed = try await self.roomAPI.update(fresh, position: self.roomPosition, playing: self.roomPlaying)
             try self.checkRoomContext()
@@ -1877,14 +1877,12 @@ extension NetEasePlayback {
     private func sendDuetCommand(_ room: NetEaseListeningRoom, _ action: String, song: String? = nil,
                                  playing: Bool, position: Double) async throws {
         guard let song = song ?? room.clock?.track.id else { throw NetEaseRoomError.selectSong }
+        let last = max(roomCommandSequence, room.clientSequence)
+        guard last < Int64.max else { throw NetEaseRoomError.roomChanged }
+        roomCommandSequence = last + 1
         try await roomAPI.duetCommand(room, action, song: song, former: room.clock?.track.id,
-                                      position: position, playing: playing, sequence: nextRoomSequence())
+                                      position: position, playing: playing, sequence: roomCommandSequence)
         try checkRoomContext()
-    }
-
-    private func nextRoomSequence() -> Int64 {
-        roomCommandSequence = max(roomCommandSequence + 1, Int64(Date().timeIntervalSince1970 * 1000))
-        return roomCommandSequence
     }
 
     private func sendRoomControl(_ action: (NetEaseListeningRoom) async throws -> Void) async throws {
