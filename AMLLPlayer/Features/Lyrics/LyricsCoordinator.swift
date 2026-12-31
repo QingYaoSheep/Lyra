@@ -395,8 +395,11 @@ final class LyricsCoordinator {
             }.value
             guard let self, !Task.isCancelled, romanizationEpoch == ticket,
                   track?.spotifyID == trackID else { return }
-            romanizationTrack = withRomanization.romanizationTTMLTrack
-            rebuildDisplayedDocument()
+            // An empty or identical result must not restart a visible canvas.
+            if romanizationTrack != withRomanization.romanizationTTMLTrack {
+                romanizationTrack = withRomanization.romanizationTTMLTrack
+                rebuildDisplayedDocument()
+            }
             romanizationStatus = withRomanization.romanizationTTMLTrack == nil
                 ? String(localized: "无可生成的日语／韩语音译") : String(localized: "已生成独立罗马音 TTML 时间轴")
         }

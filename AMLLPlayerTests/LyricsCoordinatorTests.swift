@@ -17,6 +17,19 @@ final class LyricsCoordinatorTests: XCTestCase {
         XCTFail("Timed out waiting for coordinator")
     }
 
+    func testEmptyRomanizationResultDoesNotReplaceAnUnchangedDocument() async throws {
+        let coordinator = LyricsCoordinator(providers: [TestLyricsProvider(.qq)], cache: MemoryLyricsCache(), settingsStore: store())
+        var firstRevision: Int?
+        coordinator.onDisplayStateChanged = { [weak coordinator] in
+            if let coordinator, coordinator.document != nil, firstRevision == nil {
+                firstRevision = coordinator.documentRevision
+            }
+        }
+        coordinator.update(track: track)
+        await waitUntil { coordinator.romanizationStatus == String(localized: "无可生成的日语／韩语音译") }
+        XCTAssertEqual(coordinator.documentRevision, try XCTUnwrap(firstRevision))
+    }
+
     func testGlobalDelayPersistsAcrossTracksWithoutReloadingOrChangingSongOffsets() async throws {
         let provider = TestLyricsProvider(.qq), cache = MemoryLyricsCache(), settings = store()
         let coordinator = LyricsCoordinator(providers: [provider], cache: cache, settingsStore: settings)

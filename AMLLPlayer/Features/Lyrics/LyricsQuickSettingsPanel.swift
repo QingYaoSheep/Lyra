@@ -271,8 +271,6 @@ struct LyricsQuickSettingsPanel: View {
                     primaryContent(height: primaryHeight)
                         .scaleEffect(presentation.destination == nil || reduceMotion ? 1 : 0.97, anchor: .center)
                         .opacity(presentation.destination == nil ? 1 : 0)
-                        .accessibilityElement(children: .contain)
-                        .accessibilityIdentifier("lyricsQuickSettingsPanel")
                         .accessibilityHidden(presentation.destination != nil)
                         .allowsHitTesting(presentation.destination == nil)
                     if let target = presentation.destination {
@@ -293,6 +291,8 @@ struct LyricsQuickSettingsPanel: View {
         .preferredColorScheme(.dark)
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(.isModal)
+        // The scroll view has its own identifier for VoiceOver and UI automation.
+        .accessibilityIdentifier("lyricsQuickSettingsPanel")
         .onChange(of: presentation.isPresented) { _, presented in
             if !presented { sleepTimerExpanded = false }
         }
