@@ -58,6 +58,7 @@ final class AppleMusicPlayback: MusicPlaybackProviding {
     private var revision: UInt64 = 0
     private var pendingSeek: (target: Double, trackURI: String, requestedAt: Double)?
     private var knownEntryID: String?
+    private var requestedStoreSong: MusicCatalogItem?
     private var upNext: [MusicCatalogItem] = []
     private var appended: [MusicCatalogItem] = []
     private(set) var knownContext: MusicResourceID?
@@ -100,6 +101,7 @@ final class AppleMusicPlayback: MusicPlaybackProviding {
         upNext.removeAll()
         appended.removeAll()
         knownEntryID = nil
+        requestedStoreSong = nil
         knownContext = nil
     }
 
@@ -408,6 +410,7 @@ final class AppleMusicPlayback: MusicPlaybackProviding {
             throw CancellationError()
         }
         mpPlayer.shuffleMode = shuffled ? .songs : .off
+        requestedStoreSong = resource.kind == .track && item.scope == .catalog ? item : nil
         mpPlayer.setQueue(with: descriptor)
         try await mpPlayer.prepareToPlay()
         guard token == commandGeneration, connection == session.connectionID, enabled else {
@@ -773,23 +776,28 @@ final class AppleMusicPlayback: MusicPlaybackProviding {
         var item: PlaybackItem?
         if let media {
             let storeID = AppleMusicLocalLibraryStore.validStoreID(media.playbackStoreID)
+            // System metadata can arrive several notifications after a remote queue change.
+            // Only fill missing fields when the player has confirmed the exact store ID.
+            let fallback = storeID.flatMap { id in
+                requestedStoreSong.flatMap { $0.spotifyID == id ? $0 : nil }
+            }
             let scope: MusicResourceScope = storeID != nil ? .catalog : .library
             let id = storeID ?? AppleMusicLocalLibraryStore.localID(for: media.persistentID)
-            let artistText = (media.artist ?? media.albumArtist ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            let artistText = (media.artist ?? media.albumArtist ?? fallback?.subtitle ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             let artists: [String] = artistText.isEmpty ? [] : [artistText]
             let rawDuration = media.playbackDuration
-            let duration = rawDuration.isFinite && rawDuration > 0 ? rawDuration : 0
+            let duration = rawDuration.isFinite && rawDuration > 0 ? rawDuration : Double(fallback?.track?.durationMS ?? 0) / 1000
             let current = PlaybackItem(
                 id: id,
                 uri: "applemusic:\(scope.rawValue):track:\(id)",
-                title: media.title ?? String(localized: "未知歌曲"),
+                title: media.title ?? fallback?.name ?? String(localized: "未知歌曲"),
                 artists: artists,
-                albumTitle: media.albumTitle,
+                albumTitle: media.albumTitle ?? fallback?.albumName,
                 artworkURL: nil,
                 duration: duration,
                 isEpisode: false,
                 isAdvertisement: false,
-                isrc: nil,
+                isrc: fallback?.track?.isrc,
                 service: .appleMusic,
                 resourceScope: scope,
                 catalogID: storeID

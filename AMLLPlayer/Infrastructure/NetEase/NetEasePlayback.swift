@@ -392,7 +392,7 @@ struct NowPlayingSyncSignature: Equatable, Sendable {
         if position > 3 { try await seek(to: 0) } else { try await advance(forward: false, automatic: false) }
     }
     func play(item: MusicCatalogItem, context: MusicResourceID?, position: Int?) async throws {
-        if isListeningTogether { try await recommendRoomSong(item); return }
+        if isListeningTogether { try await recommendRoomSong(item, playNow: true); return }
         guard selected, item.service == .netease, let resource = context ?? item.resource else { throw CancellationError() }
         let epoch = generation, accountToken = session.currentState.contextID
         let songs = try await catalog.allSongs(resource)
@@ -1421,27 +1421,14 @@ extension NetEasePlayback {
                 return
             }
             if !bridge.external { try await applyRoomClock(next.clock) }
-            else if audit.blocked.isEmpty {
-                try await bridge.sync(next.clock, paused: roomPausedLocally)
-                lastSyncedRoomTrackID = next.clock?.track.id
-            }
-            if bridge.external, externalRoomTrack?.spotifyID != next.clock?.track.id {
-                externalRoomTrack = nil
-                if let id = next.clock?.track.id {
-                    let item = try? await catalog.songs([id]).first
-                    try checkRoomContext()
-                    externalRoomTrack = item
-                }
-            }
-            let ids = next.tracks.prefix(50).map(\.id)
-            if ids != roomQueue.map(\.spotifyID) {
-                let items = try? await catalog.songs(ids)
-                try checkRoomContext()
-                if let items { roomQueue = items }
-            }
+            try await refreshRoomMetadata(next)
             guard context == session.currentState.contextID, listeningRoom?.id == next.id else { return }
             let names = roomQueue.reduce(into: [String: String]()) { $0[$1.spotifyID] = $1.name }
             roomActivity.observeQueue(next, now: sampledAt, names: names)
+            if bridge.external, audit.blocked.isEmpty {
+                try await bridge.sync(next.clock, paused: roomPausedLocally)
+                lastSyncedRoomTrackID = next.clock?.track.id
+            }
             if bridge.external { try await auditExternalQueue(next) }
             if bridge.external, !audit.blocked.isEmpty { return }
             if bridge.external, roomNotice != nil { roomActivity.status("已恢复一起听同步", symbol: "arrow.triangle.2.circlepath") }
@@ -1469,6 +1456,30 @@ extension NetEasePlayback {
                 roomNotice = error.localizedDescription
             }
         }
+    }
+
+    // Publish room identity even when the external catalogue cannot match the song.
+    // These rows are for display only. They never grant playback rights.
+    private func refreshRoomMetadata(_ room: NetEaseListeningRoom) async throws {
+        let current = bridge.external ? room.clock?.track.id : nil
+        let ids = room.tracks.prefix(50).map(\.id)
+        if current != externalRoomTrack?.spotifyID { externalRoomTrack = nil }
+        if ids == roomQueue.map(\.spotifyID), !roomQueue.contains(where: { $0.track == nil }),
+           current == externalRoomTrack?.spotifyID { return }
+        var known = [String: MusicCatalogItem]()
+        for item in roomQueue where item.track != nil { known[item.spotifyID] = item }
+        if let externalRoomTrack { known[externalRoomTrack.spotifyID] = externalRoomTrack }
+        var missing = Set(ids)
+        if let current { missing.insert(current) }
+        missing.subtract(known.keys)
+        if !missing.isEmpty {
+            let items = try? await catalog.songs(missing.sorted())
+            try checkRoomContext()
+            guard listeningRoom?.id == room.id else { throw CancellationError() }
+            for item in items ?? [] where item.track != nil { known[item.spotifyID] = item }
+        }
+        externalRoomTrack = current.flatMap { known[$0] }
+        roomQueue = ids.map { known[$0] ?? NetEaseDecoder.missingTrack($0) }
     }
 
     private func readRoomMessages(_ room: NetEaseListeningRoom, now: TimeInterval) {
@@ -1509,7 +1520,7 @@ extension NetEasePlayback {
                 publish()
             }
             do {
-                let cached = roomQueue.first { $0.spotifyID == clock.track.id }
+                let cached = roomQueue.first { $0.spotifyID == clock.track.id && $0.track != nil }
                 let item: MusicCatalogItem?
                 if let cached { item = cached }
                 else { item = try await catalog.songs([clock.track.id]).first }
@@ -1540,7 +1551,7 @@ extension NetEasePlayback {
         publish()
     }
 
-    func recommendRoomSong(_ candidate: MusicCatalogItem, announce: Bool = true) async throws {
+    func recommendRoomSong(_ candidate: MusicCatalogItem, announce: Bool = true, playNow: Bool = false) async throws {
         let source = bridge.model?.selectedMusicService ?? .netease
         let roomID = listeningRoom?.id
         let item = bridge.external ? try await bridge.match(candidate, for: source).room : candidate
@@ -1553,16 +1564,30 @@ extension NetEasePlayback {
             if room.kind == .group {
                 try await self.roomAPI.groupSong(room, song: .init(id: id, businessID: nil), next: false)
             } else {
-                if self.bridge.external { try await self.verifyRoomQueue(room) }
-                var ids = room.tracks.map(\.id)
-                guard ids.count < 300 else { throw NetEaseRoomError.controlsUnavailable }
-                if !ids.contains(id) { ids.append(id) }
-                try await self.roomAPI.replaceDuetQueue(room, ids: ids, version: self.nextRoomSequence())
-                try self.checkRoomContext()
-                self.roomActivity.addedLocally(item, now: ProcessInfo.processInfo.systemUptime, alreadyQueued: alreadyQueued, announce: announce)
-                if room.clock == nil {
+                if self.bridge.external {
+                    try await self.verifyRoomQueue(room)
+                    guard self.bridge.verified(id) else { throw RoomPlaybackIssue.changed }
+                }
+                if !alreadyQueued {
+                    guard room.hasQueue, room.tracks.count < 300 else { throw NetEaseRoomError.controlsUnavailable }
+                    let ids = room.tracks.map(\.id) + [id]
+                    try await self.roomAPI.replaceDuetQueue(room, ids: ids, version: self.nextRoomSequence())
+                    try self.checkRoomContext()
+                    if self.bridge.external {
+                        let confirmed = try await self.roomAPI.update(room, position: self.roomPosition, playing: self.roomPlaying)
+                        try self.checkRoomContext()
+                        guard confirmed.hasQueue, confirmed.tracks.map(\.id) == ids,
+                              confirmed.clock?.track == room.clock?.track, self.bridge.verified(id) else {
+                            throw RoomPlaybackIssue.changed
+                        }
+                    }
+                    self.roomActivity.addedLocally(item, now: ProcessInfo.processInfo.systemUptime, alreadyQueued: false, announce: announce)
+                }
+                if playNow || room.clock == nil {
                     try self.checkRoomContext()
                     try await self.sendDuetCommand(room, "GOTO", song: id, playing: true, position: 0)
+                    self.roomPausedLocally = false
+                    self.unavailableRoomTrack = nil
                 }
                 return
             }

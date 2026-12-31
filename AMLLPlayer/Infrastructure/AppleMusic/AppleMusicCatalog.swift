@@ -189,8 +189,24 @@ final class AppleMusicCatalog: MusicCatalogProviding {
         return suggestions.compactMap { $0["searchTerm"] as? String }.prefix(10).map(\.self)
     }
 
-    func songsByISRC(_ rawISRC: String) async throws -> [MusicCatalogItem] {
+    func roomSongs(_ term: String, storefront: String) async throws -> [MusicCatalogItem] {
         try session.requireCatalog()
+        guard let code = AppleMusicModePreferences.normalizedStorefront(storefront) else {
+            throw MusicCatalogError.invalidResponse
+        }
+        let token = generation
+        let context = session.connectionID
+        let query = MusicCatalogQuery.search(term, .track)
+        let request = try makeRequest(query, searchStorefront: code)
+        let data = try await session.api.send(request)
+        try check(token, context)
+        guard let url = request.url else { throw MusicCatalogError.invalidResponse }
+        return try AppleMusicCatalogDecoder.page(data, query: query, url: url).items.map(\.item)
+    }
+
+    func songsByISRC(_ rawISRC: String, storefront: String? = nil) async throws -> [MusicCatalogItem] {
+        try session.requireCatalog()
+        let region = storefront ?? self.region
         let cleaned = rawISRC.trimmingCharacters(in: .whitespacesAndNewlines)
             .replacingOccurrences(of: "-", with: "")
             .uppercased()
@@ -225,7 +241,7 @@ final class AppleMusicCatalog: MusicCatalogProviding {
         editableIDs.contains(id)
     }
 
-    private func makeRequest(_ query: MusicCatalogQuery) throws -> URLRequest {
+    private func makeRequest(_ query: MusicCatalogQuery, searchStorefront: String? = nil) throws -> URLRequest {
         var path: String
         var parameters: [URLQueryItem] = [.init(name: "limit", value: "25")]
         switch query {
@@ -249,7 +265,7 @@ final class AppleMusicCatalog: MusicCatalogProviding {
             case .dailySongs, .topTracks, .downloaded: throw MusicCatalogError.unavailable
             }
         case let .search(term, kind):
-            path = "/v1/catalog/\(region)/search"
+            path = "/v1/catalog/\(searchStorefront ?? region)/search"
             parameters += [.init(name: "term", value: term), .init(name: "types", value: kind.appleType)]
         case let .librarySearch(term, kind):
             guard [.track, .album, .artist, .playlist].contains(kind) else { throw MusicCatalogError.unavailable }

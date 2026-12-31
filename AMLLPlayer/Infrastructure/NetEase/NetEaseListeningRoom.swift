@@ -256,8 +256,8 @@ enum NetEaseRoomError: LocalizedError {
         var next = try decode(status, kind: .duet) ?? room
         if status["roomInfo"] == nil, status["roomId"] == nil { next.hasRoster = false }
         guard next.id == room.id else { throw NetEaseRoomError.ended }
-        let playlist = data["playlist"] as? [String: Any]
-        let list = playlist?["displayList"] as? [String: Any]
+        let playlist = Self.object(data["playlist"])
+        let list = Self.object(playlist?["displayList"])
         let entries = list?["result"] as? [Any]
         let decoded: [NetEaseRoomTrack] = entries?.prefix(300).compactMap {
             NetEaseRoomInvite.numericID($0).map { .init(id: $0, businessID: nil) }
@@ -269,7 +269,7 @@ enum NetEaseRoomError: LocalizedError {
         if next.hasQueue, let version = playlist?["version"] ?? list?["version"], !(version is NSNull) {
             next.queueRevision = try? JSONSerialization.data(withJSONObject: [version], options: [.sortedKeys])
         }
-        if let command = data["playCommand"] as? [String: Any],
+        if let command = Self.object(data["playCommand"]),
            let id = NetEaseRoomInvite.numericID(command["targetSongId"]) ?? NetEaseRoomInvite.numericID(command["formerSongId"]),
            let state = command["playStatus"] as? String, state == "PLAY" || state == "PAUSE",
            let progress = Self.number(command["progress"]) {

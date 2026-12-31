@@ -2,6 +2,7 @@ import Foundation
 
 enum RoomPlaybackIssue: LocalizedError, Equatable {
     case permission, unknown, ambiguous, denied(MusicServiceID), device, changed
+    case subscription(MusicServiceID), appleVerification, appleRegion, netEaseVerification
     var errorDescription: String? {
         switch self {
         case .permission: "当前未开启跨平台同步。请前往「设置 → 播放」开启实验性跨平台同步，或切换至网易云音乐使用一起听。"
@@ -9,6 +10,10 @@ enum RoomPlaybackIssue: LocalizedError, Equatable {
         case .ambiguous: "没有找到唯一匹配的录音版本。"
         case .denied(let service): "\(service.title) 无法播放这首歌的完整版。"
         case .device: "请先在所选平台连接可控制的播放设备。"
+        case .subscription(let service): "请确认 \(service.title) 账号有全曲播放权限。房间队列已保留。"
+        case .appleVerification: "暂时无法确认系统音乐的播放权限或地区，请检查 Apple Music 授权和网络。"
+        case .appleRegion: "Apple Music 登录地区与系统音乐账号不一致，请核对账号和地区。"
+        case .netEaseVerification: "网易云音乐暂未返回可用的完整音源，稍后重试。"
         case .changed: "房间队列已更新，正在重新核对。"
         }
     }

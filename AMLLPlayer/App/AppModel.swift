@@ -769,7 +769,7 @@ final class AppModel {
         defer { isPerformingAction = false }
         let epoch = catalog.identity
         if netEasePlayback.isListeningTogether, selectedMusicService != .netease {
-            try await netEasePlayback.recommendRoomSong(item)
+            try await netEasePlayback.recommendRoomSong(item, playNow: true)
             return
         }
         if selectedMusicService == .netease {

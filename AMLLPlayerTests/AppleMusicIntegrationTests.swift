@@ -3,6 +3,108 @@ import XCTest
 
 @MainActor
 final class AppleMusicIntegrationTests: XCTestCase {
+    func testWebDuetRetriesSystemCheckAndResolvesBothDirectionsInPlaybackStore() async throws {
+        let suite = "room-store-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let preferences = MusicSourcePreferences(defaults: defaults)
+        preferences.selected = .appleMusic
+        preferences.experimentalCrossPlatformSync = true
+        let api = AppleDuetFixture()
+        let net = NetEaseSession(api: api, store: SeekFixtureStore(), defaults: defaults)
+        try await net.importCookie("MUSIC_U=fixture")
+        let web = RecordingAppleMusicAPI()
+        let session = AppleMusicSession(modePreferences: AppleMusicModePreferences(defaults: defaults),
+                                        webAPI: web, webAccount: MusicTestAccount(), webBearerProbe: {},
+                                        lyricsStorefront: { "us" }, defaults: defaults)
+        await session.connect()
+        let model = AppModel(environment: .init(configuration: .preview, diagnostics: DiagnosticsStore(),
+                                                spotifySession: MusicTestSpotifySession(), spotifyPlayback: MusicTestPlayback()),
+                             catalogProvider: MusicTestCatalog(service: .spotify), lyrics: .init(providers: [], cache: MemoryLyricsCache()),
+                             appleSession: session, applePlayback: MusicTestPlayback(),
+                             appleCatalog: AppleMusicCatalog(session: session, defaults: defaults),
+                             netEaseSession: net, musicPreferences: preferences)
+        var checks = 0
+        let bridge = RoomPlaybackBridge {
+            checks += 1
+            return checks == 1 ? .uncertain : .verified("cn")
+        }
+        bridge.model = model
+        let fromFriend = try await bridge.resolveID("42", for: .appleMusic)
+        XCTAssertEqual(fromFriend.local.spotifyID, "901")
+        XCTAssertEqual(checks, 2)
+        XCTAssertEqual(api.levels, ["standard", "exhigh"])
+        let outgoing = MusicCatalogItem(spotifyID: "900", kind: .track, name: "Song", subtitle: "Artist",
+                                        artworkURL: nil, availability: .available,
+                                        track: .init(durationMS: 180000, artists: [.init(id: "5", name: "Artist")], album: nil, isrc: nil),
+                                        service: .appleMusic, catalogID: "900")
+        let fromLyra = try await bridge.match(outgoing, for: .appleMusic)
+        XCTAssertEqual(fromLyra.room.spotifyID, "42")
+        XCTAssertEqual(fromLyra.local.spotifyID, "901")
+        XCTAssertEqual(web.requests.filter { $0.url?.path == "/v1/catalog/cn/search" }.count, 2)
+        XCTAssertEqual(session.currentState.storefront, "us")
+        XCTAssertEqual(checks, 2)
+        api.trial = true
+        api.levels.removeAll()
+        do {
+            _ = try await bridge.match(outgoing, for: .appleMusic)
+            XCTFail("A trial is not a full-song entitlement")
+        } catch {
+            XCTAssertEqual(error as? RoomPlaybackIssue, .denied(.netease))
+        }
+        XCTAssertEqual(api.levels, ["standard"])
+        XCTAssertFalse(bridge.verified("42"))
+    }
+
+    func testDuetTapUsesVerifiedPairAndFriendMetadataSurvivesLookupFailure() async throws {
+        let suite = "room-tap-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let preferences = MusicSourcePreferences(defaults: defaults)
+        preferences.selected = .appleMusic
+        preferences.experimentalCrossPlatformSync = true
+        let api = AppleDuetFixture()
+        let net = NetEaseSession(api: api, store: SeekFixtureStore(), defaults: defaults)
+        try await net.importCookie("MUSIC_U=fixture")
+        let playback = NetEasePlayback(session: net, catalog: NetEaseCatalog(session: net), defaults: defaults)
+        let session = MusicTestSession()
+        session.currentState.mode = .musicKit
+        let apple = MusicTestPlayback()
+        let catalog = MusicTestCatalog(service: .appleMusic)
+        let song = MusicCatalogItem(spotifyID: "900", kind: .track, name: "Song", subtitle: "Artist",
+                                    artworkURL: nil, availability: .available,
+                                    track: .init(durationMS: 180000, artists: [.init(id: "5", name: "Artist")], album: nil, isrc: nil),
+                                    service: .appleMusic, catalogID: "900")
+        catalog.detailSong = song
+        let model = AppModel(environment: .init(configuration: .preview, diagnostics: DiagnosticsStore(),
+                                                spotifySession: MusicTestSpotifySession(), spotifyPlayback: MusicTestPlayback()),
+                             catalogProvider: MusicTestCatalog(service: .spotify), lyrics: .init(providers: [], cache: MemoryLyricsCache()),
+                             appleSession: session, applePlayback: apple, appleCatalog: catalog,
+                             netEaseSession: net, netEasePlayback: playback, musicPreferences: preferences)
+        playback.accountChanged()
+        model.prepare()
+        defer { playback.stop() }
+        apple.continuation.yield(.empty(source: .musicKit, sampledAtUptime: ProcessInfo.processInfo.systemUptime))
+        for _ in 0..<100 where model.playbackSnapshot == nil { try await Task.sleep(for: .milliseconds(2)) }
+        try await playback.refreshListeningRoom()
+        // The room is paused on a song with no Apple search result. Its identity is still known.
+        XCTAssertEqual(playback.externalRoomTrack?.name, "Song")
+        XCTAssertEqual(playback.roomQueue.map(\.name), ["Song"])
+        XCTAssertNotNil(playback.roomNotice)
+        try await playback.recommendRoomSong(song)
+        XCTAssertTrue(api.targets.isEmpty)
+        try await model.playCatalog(song)
+        XCTAssertEqual(api.targets, ["42"])
+        XCTAssertEqual(apple.commands, ["room:900"])
+        XCTAssertNil(playback.roomNotice)
+        api.id = "43"
+        try await playback.refreshListeningRoom()
+        XCTAssertEqual(playback.externalRoomTrack?.name, "Friend")
+        XCTAssertEqual(playback.roomQueue.map(\.name), ["Friend"])
+        XCTAssertNotNil(playback.roomNotice)
+        XCTAssertEqual(apple.commands.last, "pause")
+    }
+
     func testPlaylistDuplicatesKeepOriginalPositionsIncludingUnsupportedEntries() throws {
         let data = Data(#"{"data":[{"id":"42","type":"songs","attributes":{"name":"A","playParams":{"id":"42"}}},{"id":"x","type":"unknown"},{"id":"42","type":"songs","attributes":{"name":"A","playParams":{"id":"42"}}}],"next":"/v1/catalog/us/playlists/pl.1/tracks?offset=28"}"#.utf8)
         let resource = MusicResourceID(service: .appleMusic, kind: .playlist, scope: .catalog, rawValue: "pl.1")
@@ -780,6 +882,27 @@ private final class MusicTestSpotifySession: SpotifySessionProviding {
 
 @MainActor
 private final class MusicTestPlayback: SpotifyPlaybackProviding {
+    private var roomItem: PlaybackItem?
+    func play(item: MusicCatalogItem, context: MusicResourceID?, position: Int?) async throws {
+        if item.service == .spotify {
+            guard let uri = item.uri else { throw MusicServiceError.unsupportedOperation }
+            if let context, let position {
+                try await play(contextURI: "spotify:\(context.kind.rawValue):\(context.rawValue)", position: position, on: nil)
+            } else { try await play(uri: uri, on: nil) }
+            return
+        }
+        commands.append("room:" + item.spotifyID)
+        roomItem = .init(id: item.spotifyID, uri: try XCTUnwrap(item.uri), title: item.name, artists: [item.subtitle],
+                         albumTitle: nil, artworkURL: nil, duration: 180, isEpisode: false,
+                         isAdvertisement: false, isrc: nil, service: .appleMusic)
+        emitRoomSnapshot(playing: true)
+    }
+
+    private func emitRoomSnapshot(playing: Bool) {
+        guard let roomItem else { return }
+        continuation.yield(.init(item: roomItem, isPlaying: playing, position: 0, duration: 180, device: nil,
+                                 restrictions: .unrestricted, source: .musicKit, sampledAtUptime: ProcessInfo.processInfo.systemUptime))
+    }
     var deferDevices = false
     var pendingDevices: CheckedContinuation<[PlaybackDevice], Error>?
     var appRemoteState: SpotifyAppRemoteState {
@@ -812,6 +935,7 @@ private final class MusicTestPlayback: SpotifyPlaybackProviding {
 
     func pause() async throws {
         commands.append("pause")
+        emitRoomSnapshot(playing: false)
     }
 
     func seek(to _: TimeInterval) async throws {
@@ -847,6 +971,7 @@ private final class MusicTestPlayback: SpotifyPlaybackProviding {
 
 @MainActor
 private final class MusicTestCatalog: MusicCatalogProviding {
+    var detailSong: MusicCatalogItem?
     var deferPages = false
     var pendingPages: [CheckedContinuation<MusicPage<MusicCatalogRow>, Error>] = []
     let service: MusicServiceID
@@ -866,8 +991,51 @@ private final class MusicTestCatalog: MusicCatalogProviding {
         return .init(items: [], next: nil, total: 0)
     }
 
-    func detail(kind _: MusicCatalogKind, id _: String) async throws -> MusicCatalogDetail {
+    func detail(kind _: MusicCatalogKind, id: String) async throws -> MusicCatalogDetail {
+        if let detailSong, detailSong.spotifyID == id {
+            return .init(item: detailSong, children: nil, availability: .available)
+        }
         throw MusicCatalogError.unavailable
+    }
+}
+
+@MainActor private final class AppleDuetFixture: NetEaseRequesting {
+    var id = "42"
+    var targets: [String] = []
+    var levels: [String] = []
+    var trial = false
+    func send(_ path: String, _ parameters: [String: Any], cookie: String?) async throws -> NetEaseResponse {
+        let data: [String: Any]
+        let song: [String: Any] = ["id": id, "name": id == "42" ? "Song" : "Friend", "dt": 180000,
+                                   "ar": [["id": "5", "name": "Artist"]]]
+        switch path {
+        case "/w/nuser/account/get":
+            return .init(object: ["profile": ["userId": 1, "nickname": "Fixture"]], cookie: nil)
+        case "/listen/together/status/get", "/listen/together/room/check":
+            data = ["roomInfo": ["roomId": "duet-fixture", "roomUsers": [["userId": "1", "nickname": "Fixture"]]]]
+        case "/listen/together/heartbeat", "/listen/together/sync/list/command/report": data = [:]
+        case "/listen/together/sync/playlist/get":
+            data = ["playlist": ["displayList": ["result": [id]], "version": 1],
+                    "playCommand": ["targetSongId": id, "playStatus": targets.isEmpty ? "PAUSE" : "PLAY",
+                                    "progress": 0, "serverSeq": Int(id) ?? 0]]
+        case "/listen/together/play/command/report":
+            let raw = try XCTUnwrap(parameters["commandInfo"] as? String)
+            let command = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any])
+            XCTAssertEqual(command["commandType"] as? String, "GOTO")
+            targets.append(try XCTUnwrap(command["targetSongId"] as? String))
+            data = [:]
+        case "/v3/song/detail": return .init(object: ["songs": [song]], cookie: nil)
+        case "/cloudsearch/pc": return .init(object: ["result": ["songs": [song]]], cookie: nil)
+        case "/song/enhance/player/url/v1":
+            let level = try XCTUnwrap(parameters["level"] as? String)
+            levels.append(level)
+            var row: [String: Any] = ["id": id, "code": 200, "url": "https://m.music.126.net/test"]
+            if trial { row["freeTrialInfo"] = ["start": 0, "end": 30] }
+            else if level == "standard" { row["url"] = NSNull() }
+            return .init(object: ["data": [row]], cookie: nil)
+        default: throw NetEaseError.invalidResponse
+        }
+        return .init(object: ["data": data], cookie: nil)
     }
 }
 
@@ -974,6 +1142,9 @@ private final class WebAPITransportRecorder: @unchecked Sendable {
 
     func send(_ request: URLRequest) async throws -> Data {
         requests.append(request)
+        if request.url?.path == "/v1/catalog/cn/search" {
+            return Data(#"{"results":{"songs":{"data":[{"id":"901","type":"songs","attributes":{"name":"Song","artistName":"Artist","durationInMillis":180000,"playParams":{"id":"901"}}}]}}}"#.utf8)
+        }
         if request.url?.path == "/v1/me/storefront" {
             return Data(#"{"data":[{"id":"us"}]}"#.utf8)
         }

@@ -172,6 +172,21 @@ import XCTest
         XCTAssertEqual(second.tracks.map(\.id), ["42", "43"])
     }
 
+    func testFriendCommandInSerializedEnvelopePreservesNumericSongIDs() async throws {
+        let api = RoomFixtureAPI()
+        let session = NetEaseSession(api: api, store: SeekFixtureStore())
+        try await session.importCookie("MUSIC_U=fixture")
+        let service = NetEaseRoomAPI(session: session)
+        let room = NetEaseListeningRoom(kind: .duet, id: "duet-example", members: [])
+        let first = try await service.update(room, position: 0, playing: false)
+        api.serializedPlaylist = true
+        let changed = try await service.update(first, position: 0, playing: false)
+        XCTAssertEqual(changed.clock?.track.id, "43")
+        XCTAssertEqual(changed.clock?.position, 2)
+        XCTAssertTrue(changed.hasQueue)
+        XCTAssertEqual(changed.tracks.map(\.id), ["43", "42"])
+    }
+
     func testDuetQueueRejectsMalformedEntriesAndTracksPlaylistVersionSeparately() async throws {
         let api = RoomFixtureAPI()
         let session = NetEaseSession(api: api, store: SeekFixtureStore())
@@ -332,6 +347,7 @@ import XCTest
     var sendSongError: Error?
     var sendInviteError: NetEaseError?
     var duetSongs = ["42", "43"]
+    var serializedPlaylist = false
     var playlistVersion = 21
     var duetJoined = false
     var duetCheckOmitsMembers = false
@@ -364,6 +380,11 @@ import XCTest
         case "/listen/together/room/check":
             data = duetCheckOmitsMembers ? ["inRoom": true] : ["roomInfo": duet]
         case "/listen/together/sync/playlist/get":
+            if serializedPlaylist {
+                data = ["playlist": #"{"displayList":{"result":[43,"42"]},"version":22}"#,
+                        "playCommand": #"{"targetSongId":43,"playStatus":"PLAY","progress":2000,"serverSeq":4}"#]
+                break
+            }
             data = ["playlist": ["displayList": ["result": duetSongs], "version": playlistVersion],
                     "playCommand": ["targetSongId": "42", "playStatus": "PLAY", "progress": 5000, "serverSeq": 3]]
         case "/listen/together/multi/landing/info/get": data = [:]
