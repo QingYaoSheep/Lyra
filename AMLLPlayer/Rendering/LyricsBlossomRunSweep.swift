@@ -42,6 +42,25 @@ struct LyricsBlossomRunSweep {
             lastIndex = -2
         }
 
+        /// Sample the pronunciation's media time, even on frames between
+        /// selection pulses. Only an explicitly armed finish uses wall time.
+        mutating func samplePronunciation(now: Float, segments: [Segment]) {
+            guard now.isFinite, let first = segments.first, let last = segments.last else { return }
+            if segments.count == 1 || now < first.start || now >= last.end {
+                reconstruct(now: now, segments: segments)
+                return
+            }
+            guard let i = segments.lastIndex(where: { $0.start <= now }) else { return }
+            let segment = segments[i]
+            let fraction = segment.end > segment.start
+                ? min(1, (now - segment.start) / (segment.end - segment.start)) : 1
+            let half = LyricsBlossomRunSweep.windowWidth / 2
+            let left = i == 0 ? 0 : max(segments[i - 1].distance, segment.leading) + half
+            let right = segment.distance + (segment.final ? 2 * half : half)
+            snap(to: left + fraction * (right - left))
+            lastIndex = i
+        }
+
         /// FUN_1402fe1f0, including its distinct force/nonforce branches.
         mutating func step(now: Float, delta: Float, segments: [Segment], force: Bool) {
             guard now.isFinite, delta.isFinite, delta >= 0,
@@ -119,6 +138,7 @@ struct LyricsBlossomRunSweep {
         var end: Float
         var width: Float
         var text: String
+        var leading: Float = 0
     }
     struct Segment: Equatable {
         var start: Float
@@ -126,6 +146,7 @@ struct LyricsBlossomRunSweep {
         var distance: Float
         var nonSpaceByteCount: Int
         var final: Bool
+        var leading: Float = 0
     }
     struct Window {
         var start: Float
@@ -149,7 +170,7 @@ struct LyricsBlossomRunSweep {
                 result[result.count - 1].nonSpaceByteCount += count
             } else {
                 result.append(.init(start: word.start, end: word.end, distance: distance,
-                                    nonSpaceByteCount: count, final: false))
+                                    nonSpaceByteCount: count, final: false, leading: word.leading))
             }
         }
         if !result.isEmpty { result[result.count - 1].final = true }

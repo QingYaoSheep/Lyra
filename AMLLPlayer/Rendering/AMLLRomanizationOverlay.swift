@@ -122,9 +122,9 @@ final class AMLLRomanizationOverlay: UIView {
                 continue
             }
             let word = cue.words[ordinal]
-            let edge = AMLLWordMask.edge(time: lyricTime, index: 0,
-                                         words: [.init(start: word.start, end: word.end,
-                                                       width: piece.width)], feather: feather) - piece.advance
+            let duration = max(0.000001, word.end - word.start)
+            let fraction = min(1, max(0, (lyricTime - word.start) / duration))
+            let edge = (piece.width + feather) * fraction - feather - piece.advance
             let first = edge / max(1, piece.fragment.rect.width)
             let last = (edge + feather) / max(1, piece.fragment.rect.width)
             piece.mask.colors = [UIColor.white.withAlphaComponent(bright).cgColor,

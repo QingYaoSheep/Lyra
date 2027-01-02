@@ -133,6 +133,18 @@ final class LyricsBlossomRunStore {
         for index in entry.cursors.indices {
             let segments = entry.layout.records[index]
             if reset { entry.cursors[index] = .init() }
+            if case .pronunciation = entry.role {
+                if rebuild || frame.draftTime != nil { entry.cursors[index] = .init() }
+                if entry.cursors[index].suppressed {
+                    if frame.playing {
+                        entry.cursors[index].stepRow(now: now, delta: Float(frame.delta), segments: segments,
+                                                     flag40: true, flag41: false, force: false)
+                    }
+                } else if rebuild || reset || frame.playing || frame.draftTime != nil {
+                    entry.cursors[index].samplePronunciation(now: Float(frame.draftTime ?? frame.time), segments: segments)
+                }
+                continue
+            }
             if rebuild {
                 entry.cursors[index].reconstruct(now: frame.draftTime == nil ? now : effective, segments: segments)
             } else if frame.draftTime != nil {

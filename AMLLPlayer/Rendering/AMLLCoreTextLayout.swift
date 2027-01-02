@@ -386,7 +386,7 @@ final class AMLLCoreTextLayout {
 
     init(line: LyricLine, width: CGFloat, font: UIFont, configuration: LyricsRenderConfiguration,
          romanizationReserve: CGFloat = 0, preservesWordTiming: Bool = false, centered: Bool = false,
-         wrapOversizedWords: Bool = false) {
+         wrapOversizedWords: Bool = false, pronunciationWords: [LyricWord]? = nil) {
         self.font = font
         auxiliaryPointSize = max(10, font.pointSize * (configuration.auxiliaryScale ?? LyricsRenderConfiguration.fixedAuxiliaryScale))
         let availableWidth = max(1, width)
@@ -800,7 +800,14 @@ final class AMLLCoreTextLayout {
                     let parts = token.romanized.split(separator: " ", omittingEmptySubsequences: true)
                     let timedSyllables = token.language == "ko" && !nodeIndexes.isEmpty && parts.count == nodeIndexes.count
                     var segments: [(NSRange, Double?, Double?)] = []
-                    if timedSyllables {
+                    if let pronunciationWords {
+                        for range in token.pronunciationRanges {
+                            let index = ttmlOrdinal + segments.count
+                            guard pronunciationWords.indices.contains(index) else { break }
+                            let word = pronunciationWords[index]
+                            segments.append((range, word.start, word.end))
+                        }
+                    } else if timedSyllables {
                         var cursor = 0
                         for (part, node) in zip(parts, nodeIndexes) {
                             let range = NSRange(location: cursor, length: part.utf16.count)

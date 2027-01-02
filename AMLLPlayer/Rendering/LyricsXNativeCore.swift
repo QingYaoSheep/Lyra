@@ -826,6 +826,31 @@ struct LyricsXNativeMask: Equatable, Sendable {
         return target
     }
 
+    /// Pronunciation is aligned to separate lyric containers. Neither the
+    /// left margin nor a gap between containers belongs to the sung interval.
+    mutating func samplePronunciation(at time: Double, reset: Bool) {
+        if reset { ignoreUntil = -.infinity }
+        guard time.isFinite, let first = segments.first else { return }
+        lastProgress = time
+        let i = segments.lastIndex(where: { $0.start <= time }) ?? 0
+        let part = segments[i]
+        let progress = time < first.start ? 0 : min(1, max(0, (time - part.start) / max(0.000001, part.end - part.start)))
+        let leading = part.wordX + part.syllable.minX
+        let trailing = part.wordX + part.syllable.maxX
+        let inset = i == 0 ? feather : feather / 2
+        let outset = i == segments.count - 1 ? 0 : feather / 2
+        let distance = trailing - leading + inset - outset
+        if rtl {
+            let x = trailing + inset - distance * progress - feather
+            install(.init(x: x, width: width - x, duration: 0))
+        } else {
+            let x = leading - inset + distance * progress + feather
+            install(.init(x: -padding, width: x + padding, duration: 0))
+        }
+        widthInLayer = currentWidth
+        lastIndex = time < first.start ? nil : i
+    }
+
     /// Reconstructs exact instantaneous mask geometry at a seeked/attached time.
     mutating func reconstruct(at time: Double) {
         lastProgress = time
@@ -968,11 +993,12 @@ final class LyricsXNativeMaskStore {
         var syllables: [Syllable]
         var isTransliteration: Bool
         var isCrossfade: Bool
+        var samplesPronunciation = false
 
         func equivalent(to other: Self) -> Bool {
             groups == other.groups && placements == other.placements
                 && syllables == other.syllables && isTransliteration == other.isTransliteration
-                && isCrossfade == other.isCrossfade
+                && isCrossfade == other.isCrossfade && samplesPronunciation == other.samplesPronunciation
         }
     }
 
@@ -1127,6 +1153,19 @@ final class LyricsXNativeMaskStore {
             }
         } else {
             for index in entry.masks.indices {
+                if entry.layout.samplesPronunciation {
+                    let reset = rebuild || frame.draftTime != nil || didRewind
+                    if reset {
+                        entry.masks[index].samplePronunciation(at: filtered, reset: true)
+                    } else if entry.masks[index].ignoreUntil.isFinite {
+                        // A preset finish owns the mask through the end of
+                        // the cue. Never rewind it to an unfinished syllable.
+                        if frame.playing { entry.masks[index].advanceTween(frame.delta) }
+                    } else if frame.playing && !frame.frozen {
+                        entry.masks[index].samplePronunciation(at: filtered, reset: false)
+                    }
+                    continue
+                }
                 if rebuild || frame.draftTime != nil || didRewind {
                     entry.masks[index].reconstruct(at: filtered)
                 } else if frame.frozen {
@@ -1450,7 +1489,8 @@ enum LyricsXNativeLayoutBuilder {
             placements: placements,
             syllables: syllables,
             isTransliteration: isTransliteration,
-            isCrossfade: isCrossfade
+            isCrossfade: isCrossfade,
+            samplesPronunciation: isTransliteration && (line.generatedRomanizationLanguage != nil || line.words.count > 1)
         )
     }
 }

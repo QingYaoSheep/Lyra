@@ -125,6 +125,101 @@ final class LyricsRomanizationEngineTests: XCTestCase {
         }
     }
 
+    func testMissingSyllableKeepsTimedNeighborsAndIndependentVoice() async throws {
+        let lead = LyricLine(id: "lead", text: "부를래", start: 1, end: 4, words: [
+            .init(text: "부", start: 1, end: 1.25),
+            .init(text: "를", start: 1.25, end: 1.25),
+            .init(text: "래", start: 3, end: 4)
+        ], romanization: "provider", precision: .word, ttmlParagraph: 3, ttmlVoice: 0)
+        let harmony = LyricLine(id: "bg", text: "다음", start: 2, end: 3,
+                                isBackground: true, ttmlParagraph: 3, ttmlVoice: 1)
+        let source = document([lead, harmony])
+        let generated = await LyricsRomanizationEngine.shared.generate(document: source)
+        let track = try XCTUnwrap(generated.applying(to: source).romanizationTTMLTrack)
+        let cues = track.cues.map { $0.forPlayback(source: source.lines[$0.sourceLineIndex]) }
+        let main = try XCTUnwrap(cues.first { $0.sourceLineIndex == 0 })
+        let bg = try XCTUnwrap(cues.first { $0.sourceLineIndex == 1 })
+        XCTAssertEqual(main.line.text, "bu reul rae")
+        XCTAssertEqual(main.line.words.map(\.start), [1, 1.25, 3])
+        XCTAssertEqual(main.line.words.map(\.end), [1.25, 3, 4])
+        XCTAssertTrue(bg.line.isBackground)
+        XCTAssertEqual(bg.line.words.map(\.start), [2, 2.5])
+        XCTAssertEqual(bg.line.words.map(\.end), [2.5, 3])
+        XCTAssertTrue(track.line(for: 1)?.words.isEmpty == true)
+    }
+
+    func testGroupedKoreanWordUsesInnerNodesAndRetainsRealRest() async throws {
+        let lead = LyricLine(id: "lead", text: "부를래", start: 0, end: 4, words: [
+            .init(text: "부를", start: 0, end: 1), .init(text: "래", start: 2, end: 4)
+        ], precision: .word)
+        let source = document([lead])
+        let generated = await LyricsRomanizationEngine.shared.generate(document: source)
+        let raw = try XCTUnwrap(generated.applying(to: source).romanizationTTMLTrack?.cues.first)
+        let cue = raw.forPlayback(source: lead)
+        XCTAssertEqual(cue.line.words.map(\.start), [0, 0.5, 2])
+        XCTAssertEqual(cue.line.words.map(\.end), [0.5, 1, 4])
+        var placement = lead
+        placement.generatedRomanization = cue.tokens
+        var config = LyricsRenderConfiguration()
+        config.selectAnimationStyle(.appleMusic164)
+        config.romanization = true
+        let layout = AMLLCoreTextLayout(line: placement, width: 320, font: .systemFont(ofSize: 34),
+                                        configuration: config, pronunciationWords: cue.line.words)
+        let (row, _) = try XCTUnwrap(layout.timedRomanization(for: lead, cue: cue.line))
+        XCTAssertEqual(row.words.filter { $0.end > $0.start }.map(\.start), [0, 0.5, 2])
+        var independent = cue
+        independent.line.words[1].start = 0.75
+        XCTAssertEqual(independent.forPlayback(source: lead).line.words[1].start, 0.75)
+    }
+
+    func testKoreanTTMLWithBackgroundDoesNotLightWholeCueOnEntry() async throws {
+        let xml = """
+        <tt xmlns:ttm="urn:metadata"><body><div><p begin="1s" end="5s"><span begin="1s" end="2s">부</span><span begin="2s" end="3s">를</span><span begin="3s" end="5s">래</span><span ttm:role="x-bg" begin="2s" end="4s">다음</span></p></div></body></tt>
+        """
+        let lines = try TTMLLyricsParser.parse(xml, duration: 6)
+        XCTAssertEqual(lines.map(\.isBackground), [false, true])
+        let source = document(lines)
+        let generated = await LyricsRomanizationEngine.shared.generate(document: source)
+        let augmented = generated.applying(to: source)
+        XCTAssertEqual(augmented.lines, lines)
+        let canvas = AMLLNativeCanvas(frame: CGRect(x: 0, y: 0, width: 402, height: 700))
+        let window = UIWindow(frame: canvas.bounds)
+        window.addSubview(canvas)
+        defer { canvas.removeFromSuperview() }
+        func find(_ view: UIView) -> UIView? {
+            if view.accessibilityIdentifier == "lyricRow.generated-roman-0" { return view }
+            return view.subviews.lazy.compactMap { find($0) }.first
+        }
+        func edges(_ layer: CALayer) -> [CGFloat] {
+            if layer.isHidden { return [] }
+            if let mask = layer.mask as? CAGradientLayer { return [mask.startPoint.x] }
+            return (layer.sublayers ?? []).flatMap { edges($0) }
+        }
+        var revision = 0
+        for style in [LyricsAnimationStyle.amll, .appleMusic164] {
+            var config = LyricsRenderConfiguration()
+            config.selectAnimationStyle(style)
+            config.romanization = true
+            config.emphasizeWords = false
+            config.blurInactive = false
+            var samples: [[CGFloat]] = []
+            for t in [1.25, 2.5, 3.8, 1.25] {
+                revision += 1
+                canvas.position = { t }
+                canvas.configure(document: augmented, configuration: config,
+                                 input: .init(position: t, playing: false, seekRevision: revision, seekPosition: t),
+                                 active: false, reduceMotion: false)
+                canvas.advanceFrame(delta: 0)
+                let row = try XCTUnwrap(find(canvas))
+                samples.append(edges(row.layer))
+            }
+            XCTAssertFalse(samples[0].isEmpty)
+            XCTAssertNotEqual(samples[0], samples[1])
+            XCTAssertNotEqual(samples[1], samples[2])
+            XCTAssertEqual(samples[0], samples[3])
+        }
+    }
+
     func testLineLyricsNeverAcquireInventedWordTimes() async {
         let base = document([.init(id: "line", text: "널 사랑해", start: 1, end: 3, precision: .line)])
         let result = await LyricsRomanizationEngine.shared.generate(document: base)

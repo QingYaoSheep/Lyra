@@ -81,7 +81,8 @@ struct LyricsBlossomRunLayout {
                 guard right >= advance else { failures += 1; invalidGroup = true; continue }
                 words.append(.init(start: Float(piece.start), end: Float(piece.end),
                                    width: Float((right - advance) * self.pixelsPerPoint),
-                                   text: ns.substring(with: piece.range)))
+                                   text: ns.substring(with: piece.range),
+                                   leading: Float(x * self.pixelsPerPoint)))
                 mapping[piece.range] = .init(record: records.count, advance: x)
                 advance = right
             }

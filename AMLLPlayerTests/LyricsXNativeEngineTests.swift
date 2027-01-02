@@ -239,6 +239,35 @@ final class LyricsXNativeEngineTests: XCTestCase {
 
     // MARK: - 4. 30pt Feather Mask, Overshoot Fractions, Finish Lock & Backward Suppression
 
+    func testTransliterationIgnoresMarginAndHoldsUntilNextSyllable() throws {
+        let range = NSRange(location: 0, length: 1)
+        let segments: [LyricsXNativeMask.Segment] = [
+            .init(start: 1, end: 2, wordX: 80, syllable: CGRect(x: 0, y: 0, width: 40, height: 15),
+                  wordLength: 1, text: "a", nextWordX: 240, range: range),
+            .init(start: 3, end: 5, wordX: 240, syllable: CGRect(x: 0, y: 0, width: 30, height: 15),
+                  wordLength: 1, text: "b", nextWordX: nil, range: NSRange(location: 2, length: 1))
+        ]
+        let layout = LyricsXNativeMaskStore.RowLayout(
+            groups: [.init(start: 1, end: 5, width: 300, padding: 5, rtl: false, segments: segments)],
+            placements: [range: 0], syllables: [], isTransliteration: true, isCrossfade: false,
+            samplesPronunciation: true)
+        let store = LyricsXNativeMaskStore()
+        func edge(_ t: Double, revision: Int = 0, finish: Bool = false) throws -> Double {
+            store.beginFrame(.init(time: t, wall: t, delta: 0.125, playing: true, revision: revision,
+                                   catchUpRows: finish ? [0] : []))
+            let sample = store.sample(key: "roman", row: 0, layout: layout)
+            return try XCTUnwrap(sample.window(for: range, rect: .zero)).edge
+        }
+        XCTAssertEqual(try edge(1), 50, accuracy: 0.001)
+        XCTAssertEqual(try edge(1.5), 77.5, accuracy: 0.001)
+        XCTAssertEqual(try edge(2.2), 105, accuracy: 0.001)
+        XCTAssertEqual(try edge(2.8), 105, accuracy: 0.001)
+        XCTAssertEqual(try edge(4, finish: true), 247.5, accuracy: 0.001)
+        XCTAssertEqual(try edge(4.125), 258.75, accuracy: 0.001)
+        XCTAssertEqual(try edge(4.25), 270, accuracy: 0.001)
+        XCTAssertEqual(try edge(1.5, revision: 1), 77.5, accuracy: 0.001)
+    }
+
     func testMaskFeatherFractionsBackwardThresholdAndRTL() throws {
         let padding = LyricsXNativeMask.inset(ascent: 16, descent: 4, height: 20)
         XCTAssertEqual(Double(padding), 6.4, accuracy: 1e-9)

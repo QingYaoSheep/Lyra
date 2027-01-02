@@ -154,6 +154,29 @@ final class LyricsBlossomMechanismTests: XCTestCase {
         }
     }
 
+    func testPronunciationSamplesMediaTimeThroughGapsAndIrregularFrames() throws {
+        let layout = LyricsBlossomRunLayout(text: "ab", pieces: [
+            .init(range: NSRange(location: 0, length: 1), width: 20, start: 1, end: 2, origin: 10),
+            .init(range: NSRange(location: 1, length: 1), width: 40, start: 3, end: 5, origin: 90)
+        ], pixelsPerPoint: 2)
+        for family in [0, 2, 3] {
+            let store = LyricsBlossomRunStore()
+            func frame(_ t: Double, _ dt: Double, revision: Int = 0, playing: Bool = true) throws -> Float {
+                store.beginFrame(.init(time: t, delta: dt, playing: playing, revision: revision,
+                                       family: family, refreshClock: false))
+                _ = store.sample(key: "roman", row: 0, layout: layout, role: .pronunciation(bodyEnd: 5))
+                return try XCTUnwrap(store.cursorStates(key: "roman").first).value
+            }
+            XCTAssertEqual(try frame(1, 0), 0)
+            XCTAssertEqual(try frame(1.5, 1 / 120), 27.5, accuracy: 0.001)
+            XCTAssertEqual(try frame(2.25, 1 / 60), 55, accuracy: 0.001)
+            XCTAssertEqual(try frame(2.9, 0.12), 55, accuracy: 0.001)
+            XCTAssertEqual(try frame(4, 0.04), 222.5, accuracy: 0.001)
+            XCTAssertEqual(try frame(4, 0.25, playing: false), 222.5, accuracy: 0.001)
+            XCTAssertEqual(try frame(1.5, 0, revision: 1), 27.5, accuracy: 0.001)
+        }
+    }
+
     func testLatePronunciationCatchUpContinuesAfterBodyLeavesSelection() {
         for family in [0, 2, 3] {
             let store = LyricsBlossomRunStore()

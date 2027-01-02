@@ -329,9 +329,10 @@ final class AMLLNativeCanvas: UIView {
             stageDocumentChanged = true
             source = document
             sourceVersion = documentVersion
-            romanizationCues = Dictionary(document.romanizationTTMLTrack?.cues.map {
-                ($0.sourceLineIndex, $0)
-            } ?? [], uniquingKeysWith: { _, newest in newest })
+            romanizationCues.removeAll(keepingCapacity: true)
+            for cue in document.romanizationTTMLTrack?.cues ?? [] where document.lines.indices.contains(cue.sourceLineIndex) {
+                romanizationCues[cue.sourceLineIndex] = cue.forPlayback(source: document.lines[cue.sourceLineIndex])
+            }
             var displayLines = document.lines
             // A generated cue replaces provider pronunciation only in the
             // display copy. The original lyric and fallback stay untouched.
@@ -711,7 +712,8 @@ final class AMLLNativeCanvas: UIView {
             placement.generatedRomanization = cue.tokens
             placement.generatedRomanizationLanguage = cue.line.generatedRomanizationLanguage
             let aligned = AMLLCoreTextLayout(line: placement, width: width, font: font,
-                                             configuration: configuration, centered: centered)
+                                             configuration: configuration, centered: centered,
+                                             pronunciationWords: cue.line.precision == .word ? cue.line.words : nil)
             if aligned.hasGeneratedRomanizationLayout {
                 let projected = animateRomanization ? aligned.timedRomanization(for: line, cue: cue.line) : nil
                 if projected != nil || !animateRomanization || cue.line.precision == .line {
@@ -1519,6 +1521,12 @@ extension AMLLFrameState.Row {
         independent.fillComplete = cue.precision == .word && time >= end
         independent.hdrHold = animated && independent.fillComplete && hdrHold
         independent.active = time >= start && time < end
+        // A line-timed body can have identical front and back alpha. A
+        // timed pronunciation still needs a distinct unplayed color.
+        if cue.precision == .word, time < end, independent.blossomInk == nil,
+           independent.brightAlpha > 0, independent.darkAlpha == independent.brightAlpha {
+            independent.darkAlpha = independent.brightAlpha * 0.35
+        }
         return independent
     }
 }
@@ -2378,6 +2386,12 @@ final class AMLLNativeRow: UIView {
             return (edge, blossomSample.feather)
         }
         let feather = textLayout.font.lineHeight * configuration.resolvedWordGradientWidthInEms
+        if isRomanization, maskWords.indices.contains(maskIndex) {
+            let word = maskWords[maskIndex]
+            let t = line.start + row.wordClock.time
+            let progress = row.fillComplete ? 1 : min(1, max(0, (t - word.start) / max(0.000001, word.end - word.start)))
+            return ((word.width + feather) * progress - feather - advance, feather)
+        }
         let edge = row.fillComplete ? rect.width + feather
             : AMLLWordMask.edge(time: line.start + row.wordClock.time, index: maskIndex,
                                 words: maskWords, feather: feather) - advance
